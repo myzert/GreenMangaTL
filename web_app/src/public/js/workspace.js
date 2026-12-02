@@ -111,6 +111,7 @@ function renderPages() {
     $("pageList").append(b);
   });
   $("exportBtn").disabled = !pages.length;
+  $("translateAllBtn").disabled = !pages.length;
 }
 
 function selectPage(p) {
@@ -119,7 +120,7 @@ function selectPage(p) {
   $("viewModeBtn").textContent = viewMode === "typeset" ? "View: Typeset" : "View: Original";
   $("viewModeBtn").disabled = !p.renderedUrl;
   $("detectBtn").disabled = false;
-  $("confirmBtn").disabled = !p.pageId;
+  $("translateAllBtn").disabled = !pages.length;
   $("addBoxBtn").disabled = false;
   $("activePageName").textContent = p.name;
   renderPages(); renderStage(); fillInspector();
@@ -242,10 +243,38 @@ function applyBoxCoordsOnly() {
   fillInspector(); drawBoxes(); saveSessionToServer();
 }
 
+async function applyAndRerender() {
+  applyBoxCoordsOnly();
+  if (!activePage || !activePage.pageId) return;
+  $("typesetStatus").innerHTML = '<i class="dot blue"></i>Typesetting: Rendering...';
+  setStatus("Re-rendering", 85);
+  try {
+    const r = await fetch(`/api/engine/typeset/${activePage.pageId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ boxes: activePage.boxes, font_name: $("fontSelect").value, font_size_offset: 0 }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Typeset failed");
+    activePage.renderedUrl = `/api/engine/image/${activePage.pageId}/rendered?v=${Date.now()}`;
+    activePage.confirmed = true;
+    viewMode = "typeset";
+    $("viewModeBtn").textContent = "View: Typeset";
+    $("viewModeBtn").disabled = false;
+    setWorkflow("confirmed");
+    $("typesetStatus").innerHTML = '<i class="dot green"></i>Typesetting: Done';
+    setStatus("Updated", 100);
+    renderPages(); renderStage();
+    await saveSessionToServer();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 ["coordX", "coordY", "coordW", "coordH"].forEach(id => $(id).addEventListener("change", applyBoxCoordsOnly));
 $("originalText").addEventListener("input", () => { if (selectedBox) selectedBox.original = $("originalText").value; });
 $("translatedText").addEventListener("input", () => { if (selectedBox) { selectedBox.translation = $("translatedText").value; fillInspector(false); } });
-$("saveBox").onclick = applyBoxCoordsOnly;
+$("saveBox").onclick = applyAndRerender;
 $("deleteBox").onclick = () => {
   if (!selectedBox) return;
   activePage.boxes = activePage.boxes.filter(b => b !== selectedBox);
@@ -273,92 +302,75 @@ function setStatus(label, pct) {
   $("processLabel").textContent = label; $("processPct").textContent = pct + "%"; $("processBar").style.width = pct + "%";
 }
 
-// Step 1: Detect Bubbles + OCR + Translation -> WAITS on Original view for user positioning
-$("detectBtn").onclick = async () => {
-  if (!activePage) return;
-  $("detectBtn").disabled = true;
+async function translateSinglePage(p) {
   $("detectStatus").innerHTML = '<i class="dot red"></i>Bubble: Detecting';
   $("ocrStatus").innerHTML = '<i class="dot yellow"></i>OCR: Scanning';
   $("translationStatus").innerHTML = '<i class="dot blue"></i>Translation: Running';
-  $("typesetStatus").innerHTML = '<i class="dot"></i>Typesetting: Waiting confirmation';
-  setStatus(`Detecting ${activePage.name}`, 30);
+  $("typesetStatus").innerHTML = '<i class="dot blue"></i>Typesetting: Rendering';
+  setStatus(`Translating ${p.name}`, 30);
 
-  try {
-    let fileToUpload = activePage.file;
-    if (!fileToUpload) {
-      const resp = await fetch(activePage.url);
-      const blob = await resp.blob();
-      fileToUpload = new File([blob], activePage.name, { type: blob.type || "image/jpeg" });
-    }
-    const fd = new FormData();
-    fd.append("file", fileToUpload, activePage.name);
-    fd.append("translator", $("translatorSelect").value);
-    fd.append("target_lang", "IND");
-    fd.append("font_name", $("fontSelect").value);
-
-    const res = await fetch("/api/engine/detect", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Detection failed");
-
-    activePage.pageId = data.page_id;
-    activePage.confirmed = false;
-    activePage.renderedUrl = null;
-    activePage.boxes = (data.boxes || []).map(b => ({ ...b, detecting: true }));
-    viewMode = "original";
-    $("viewModeBtn").textContent = "View: Original";
-    $("viewModeBtn").disabled = true;
-    renderStage();
-
-    setWorkflow("detected");
-    setStatus("Atur posisi bubble lalu klik Confirm & Typeset", 75);
-    await new Promise(r => setTimeout(r, 900));
-    activePage.boxes.forEach(b => b.detecting = false);
-
-    selectedBox = activePage.boxes[0] || null;
-    setWorkflow("review");
-    $("detectStatus").innerHTML = `<i class="dot green"></i>Bubble: ${activePage.boxes.length} found`;
-    $("ocrStatus").innerHTML = '<i class="dot green"></i>OCR: Ready';
-    $("translationStatus").innerHTML = '<i class="dot green"></i>Translation: Ready';
-    $("typesetStatus").innerHTML = '<i class="dot yellow"></i>Typesetting: Menunggu konfirmasi';
-    $("confirmBtn").disabled = false;
-    drawBoxes(); fillInspector(); renderPages();
-    await saveSessionToServer();
-  } catch (err) {
-    alert(err.message);
-    setStatus("Error", 0);
-  } finally {
-    $("detectBtn").disabled = false;
+  let fileToUpload = p.file;
+  if (!fileToUpload) {
+    const resp = await fetch(p.url);
+    const blob = await resp.blob();
+    fileToUpload = new File([blob], p.name, { type: blob.type || "image/jpeg" });
   }
-};
+  const fd = new FormData();
+  fd.append("file", fileToUpload, p.name);
+  fd.append("translator", $("translatorSelect").value);
+  fd.append("target_lang", "IND");
+  fd.append("font_name", $("fontSelect").value);
+  fd.append("auto_typeset", "true");
 
-// Step 2: Confirm & Typeset -> Renders text onto inpainted image
-$("confirmBtn").onclick = async () => {
-  if (!activePage || !activePage.pageId) return;
-  $("confirmBtn").disabled = true;
-  $("typesetStatus").innerHTML = '<i class="dot blue"></i>Typesetting: Rendering...';
-  setStatus("Confirming & Typesetting", 85);
-  try {
-    const r = await fetch(`/api/engine/typeset/${activePage.pageId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ boxes: activePage.boxes, font_name: $("fontSelect").value, font_size_offset: 0 }),
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || "Typeset failed");
-    activePage.renderedUrl = `/api/engine/image/${activePage.pageId}/rendered?v=${Date.now()}`;
-    activePage.confirmed = true;
+  const res = await fetch("/api/engine/detect", { method: "POST", body: fd });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "Translation failed");
+
+  p.pageId = data.page_id;
+  p.renderedUrl = `/api/engine/image/${data.page_id}/rendered?v=${Date.now()}`;
+  p.confirmed = true;
+  p.boxes = (data.boxes || []).map(b => ({ ...b, detecting: false }));
+
+  setWorkflow("confirmed");
+  $("detectStatus").innerHTML = `<i class="dot green"></i>Bubble: ${p.boxes.length} found`;
+  $("ocrStatus").innerHTML = '<i class="dot green"></i>OCR: Ready';
+  $("translationStatus").innerHTML = '<i class="dot green"></i>Translation: Ready';
+  $("typesetStatus").innerHTML = '<i class="dot green"></i>Typesetting: Done';
+  setStatus("Done", 100);
+
+  if (p === activePage) {
+    selectedBox = p.boxes[0] || null;
     viewMode = "typeset";
     $("viewModeBtn").textContent = "View: Typeset";
     $("viewModeBtn").disabled = false;
-    setWorkflow("confirmed");
-    $("typesetStatus").innerHTML = '<i class="dot green"></i>Typesetting: Confirmed';
-    setStatus("Confirmed & Typeset Ready", 100);
-    renderPages(); renderStage();
-    await saveSessionToServer();
+    renderStage(); fillInspector();
+  }
+  renderPages();
+  await saveSessionToServer();
+}
+
+$("detectBtn").onclick = async () => {
+  if (!activePage) return;
+  $("detectBtn").disabled = true;
+  try { await translateSinglePage(activePage); }
+  catch (err) { alert(err.message); setStatus("Error", 0); }
+  finally { $("detectBtn").disabled = false; }
+};
+
+$("translateAllBtn").onclick = async () => {
+  if (!pages.length) return;
+  $("translateAllBtn").disabled = true;
+  try {
+    for (let i = 0; i < pages.length; i++) {
+      selectPage(pages[i]);
+      setStatus(`Translating ${i + 1}/${pages.length}`, Math.round(((i + 0.5) / pages.length) * 100));
+      await translateSinglePage(pages[i]);
+    }
+    setStatus(`All ${pages.length} pages done`, 100);
   } catch (err) {
     alert(err.message);
   } finally {
-    $("confirmBtn").disabled = false;
+    $("translateAllBtn").disabled = false;
   }
 };
 

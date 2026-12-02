@@ -58,7 +58,7 @@ function createProjectRouter() {
       translator: req.body.translator || "google",
       targetLang: req.body.target_lang || "IND",
       fontName: req.body.font_name || "anime_ace_3.ttf",
-      autoTypeset: false,
+      autoTypeset: req.body.auto_typeset !== "false",
     });
     res.status(r.status).json(r.data);
   });
