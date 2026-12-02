@@ -26,6 +26,7 @@
         <span id="statusBadge" class="px-3 py-1 text-xs font-medium rounded-full bg-slate-800 text-slate-300 border border-slate-700">
           Ready
         </span>
+        <button id="newSessionBtn" type="button" class="px-3 py-1 text-xs font-medium rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-300">New Session</button>
         <a href="/proyek" class="px-3 py-1 text-xs font-medium rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300">Proyek</a>
         <a href="/logout" class="px-3 py-1 text-xs font-medium rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-400">Logout</a>
       </div>
@@ -335,6 +336,68 @@
       handleFilesSelect(e.dataTransfer.files);
     });
 
+    function saveActiveJob(jobId, baseName) {
+      if (jobId) {
+        localStorage.setItem('yuridevs_active_job', JSON.stringify({ jobId, baseName }));
+        const u = new URL(location.href);
+        u.searchParams.set('job', jobId);
+        history.replaceState(null, '', u.toString());
+      } else {
+        localStorage.removeItem('yuridevs_active_job');
+        const u = new URL(location.href);
+        u.searchParams.delete('job');
+        history.replaceState(null, '', u.toString());
+      }
+    }
+
+    document.getElementById('newSessionBtn').addEventListener('click', () => {
+      saveActiveJob(null);
+      selectedFiles = [];
+      fileInput.value = '';
+      fileNameLabel.textContent = 'Bisa pilih banyak foto sekaligus (.png, .jpg, .webp) atau file .zip / .cbz';
+      rawPreview.classList.add('hidden');
+      rawPlaceholder.textContent = 'Belum ada input dipilih';
+      rawPlaceholder.classList.remove('hidden');
+      rawMeta.textContent = '-';
+      translateBtn.disabled = true;
+      progressWrapper.classList.add('hidden');
+      resetResultUI();
+      setStatus('Session baru siap', 'idle');
+      log('Session baru dibuat.');
+    });
+
+    async function resumeJobIfAny() {
+      const urlJob = new URLSearchParams(location.search).get('job');
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem('yuridevs_active_job') || 'null'); } catch {}
+      const jobId = urlJob || (saved && saved.jobId);
+      if (!jobId) return;
+      const baseName = (saved && saved.baseName) || 'manga_session';
+      try {
+        setStatus('Memulihkan session...', 'loading');
+        log(`Memulihkan job #${jobId}...`);
+        let data = await (await fetch(`/api/status/${jobId}`)).json();
+        if (data.status === 'processing') {
+          updateProgress(data.progress || 10, data.message || 'Melanjutkan proses...');
+          data = await pollJobStatus(jobId);
+        }
+        if (data.status === 'completed') {
+          const isImg = !!data.is_image;
+          const ext = isImg ? 'png' : 'zip';
+          showOutput(data.download_url, `${data.base_name || baseName}_translated.${ext}`, isImg, data.overlays || null);
+          updateProgress(100, 'Selesai!');
+          setStatus('Selesai', 'success');
+          log(`Session #${jobId} dipulihkan.`);
+        } else if (data.status === 'failed') {
+          setStatus('Error', 'error');
+          log(`Session #${jobId} gagal: ${data.error}`);
+        }
+      } catch (e) {
+        saveActiveJob(null);
+        setStatus('Ready', 'idle');
+      }
+    }
+
     async function pollJobStatus(jobId) {
       while (true) {
         await new Promise((r) => setTimeout(r, 1500));
@@ -368,6 +431,9 @@
         showOutput(objectUrl, `${defaultBaseName}_translated.${ext}`, isImg, null);
       } else {
         let data = await response.json();
+        if (data.job_id) {
+          saveActiveJob(data.job_id, defaultBaseName);
+        }
         if (data.job_id && !data.download_url && !data.image_base64) {
           log(`Masuk antrean job #${data.job_id}...`);
           data = await pollJobStatus(data.job_id);
@@ -503,6 +569,8 @@
       a.click();
       URL.revokeObjectURL(url);
     });
+
+    resumeJobIfAny();
   </script>
 </body>
 </html>

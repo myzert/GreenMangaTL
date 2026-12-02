@@ -1,14 +1,55 @@
 const crypto = require("crypto");
+const fs = require("fs");
 const path = require("path");
 const AdmZip = require("adm-zip");
 const express = require("express");
 const multer = require("multer");
 const projectService = require("../services/project.service");
 const aiService = require("../services/ai.service");
+const { COOKIE_NAME, verifySession } = require("../middleware/auth");
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 200 * 1024 * 1024 } });
 const IMAGE_EXT = /\.(png|jpe?g|webp|bmp)$/i;
+const JOBS_DIR = path.resolve(__dirname, "../../storage/jobs");
+fs.mkdirSync(JOBS_DIR, { recursive: true });
+
 const jobs = new Map();
+const DL_SECRET = process.env.TL_SESSION_SECRET || "nnk_dl_secret";
+const PUBLIC_WEB_URL = process.env.PUBLIC_WEB_URL || "https://manga-tl.ninonakano.my.id";
+
+function signDownloadToken(jobId) {
+  return crypto.createHmac("sha256", DL_SECRET).update(String(jobId)).digest("hex").slice(0, 24);
+}
+
+function saveJobMeta(job) {
+  const dir = path.join(JOBS_DIR, job.jobId);
+  fs.mkdirSync(dir, { recursive: true });
+  const meta = {
+    jobId: job.jobId,
+    baseName: job.baseName,
+    status: job.status,
+    progress: job.progress,
+    message: job.message,
+    isImage: job.isImage,
+    filename: job.filename || null,
+    filePath: job.filePath || null,
+    dlToken: job.dlToken,
+    overlays: job.overlays || null,
+    error: job.error || null,
+    updatedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(path.join(dir, "job.json"), JSON.stringify(meta, null, 2));
+}
+
+function loadJobMeta(jobId) {
+  if (jobs.has(jobId)) return jobs.get(jobId);
+  const safe = String(jobId).replace(/[^a-zA-Z0-9_-]/g, "");
+  const metaPath = path.join(JOBS_DIR, safe, "job.json");
+  if (!fs.existsSync(metaPath)) return null;
+  const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+  jobs.set(safe, meta);
+  return meta;
+}
 
 function naturalSort(a, b) {
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
@@ -32,8 +73,9 @@ async function runPagesJob(jobId, items, targetLang) {
   try {
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      job.progress = Math.round(((i + 0.2) / items.length) * 90) + 5;
+      job.progress = Math.round(((i + 0.1) / items.length) * 85) + 10;
       job.message = `Menerjemahkan halaman ${i + 1}/${items.length} (${item.name})...`;
+      saveJobMeta(job);
 
       const res = await aiService.analyzeImage({
         buffer: item.buffer,
@@ -66,19 +108,51 @@ async function runPagesJob(jobId, items, targetLang) {
 
     job.isImage = items.length === 1;
     job.filename = job.isImage ? singleFilename : `${job.baseName}_translated.zip`;
-    job.buffer = job.isImage ? singlePngBuffer : outZip.toBuffer();
+    const outBuffer = job.isImage ? singlePngBuffer : outZip.toBuffer();
+
+    const dir = path.join(JOBS_DIR, jobId);
+    fs.mkdirSync(dir, { recursive: true });
+    const outPath = path.join(dir, job.filename);
+    fs.writeFileSync(outPath, outBuffer);
+
+    job.filePath = outPath;
     job.overlays = overlays;
     job.progress = 100;
     job.message = "Selesai!";
     job.status = "completed";
+    saveJobMeta(job);
+
+    const dlUrl = `${PUBLIC_WEB_URL}/api/jobs/${job.jobId}/download?dl=${job.dlToken}`;
+    await aiService.sendDiscordStatus(
+      `[TL-NINONAKANO] Selesai **${job.baseName}** (${items.length} halaman)\nDownload: ${dlUrl}`
+    );
   } catch (err) {
     job.status = "failed";
     job.error = err.message || String(err);
+    saveJobMeta(job);
+    await aiService.sendDiscordStatus(`[TL-NINONAKANO] Gagal **${job.baseName}**: ${job.error}`);
   }
 }
 
 function createProjectRouter() {
   const router = express.Router();
+
+  // Public signed download endpoint (so Discord ZIP URL works directly!)
+  router.get("/api/jobs/:jobId/download", (req, res) => {
+    const job = loadJobMeta(req.params.jobId);
+    if (!job || !job.filePath || !fs.existsSync(job.filePath)) {
+      return res.status(404).json({ detail: "File hasil belum tersedia" });
+    }
+    const token = req.cookies?.[COOKIE_NAME];
+    const user = verifySession(token, DL_SECRET);
+    const validDl = req.query.dl && req.query.dl === signDownloadToken(job.jobId);
+    if (!user && !validDl) {
+      return res.status(401).json({ detail: "Unauthorized" });
+    }
+    res.setHeader("Content-Disposition", `attachment; filename="${job.filename}"`);
+    res.type(job.isImage ? "image/png" : "application/zip");
+    return res.sendFile(job.filePath);
+  });
 
   router.get("/", (req, res) => {
     const session = projectService.createSession({ owner: req.user, name: "Chapter 01" });
@@ -146,17 +220,21 @@ function createProjectRouter() {
       if (!items.length) return res.status(400).json({ detail: "Tidak ada gambar valid ditemukan" });
 
       const jobId = crypto.randomBytes(6).toString("hex");
-      jobs.set(jobId, {
+      const job = {
         jobId,
         baseName: path.parse(files[0].originalname).name || "manga",
         status: "processing",
         progress: 5,
         message: `Menyiapkan ${items.length} halaman...`,
         isImage: items.length === 1,
-        buffer: null,
+        filename: null,
+        filePath: null,
+        dlToken: signDownloadToken(jobId),
         overlays: null,
         error: null,
-      });
+      };
+      jobs.set(jobId, job);
+      saveJobMeta(job);
 
       runPagesJob(jobId, items, req.body?.target_lang || "ID");
       return res.json({ job_id: jobId });
@@ -172,40 +250,42 @@ function createProjectRouter() {
     }
 
     const jobId = crypto.randomBytes(6).toString("hex");
-    jobs.set(jobId, {
+    const job = {
       jobId,
       baseName: `nh_${galleryId}`,
       status: "processing",
       progress: 5,
-      message: `Mengambil daftar halaman nHentai #${galleryId}...`,
+      message: `Mengambil info galeri nHentai #${galleryId}...`,
       isImage: false,
-      buffer: null,
+      filename: null,
+      filePath: null,
+      dlToken: signDownloadToken(jobId),
       overlays: null,
       error: null,
-    });
+    };
+    jobs.set(jobId, job);
+    saveJobMeta(job);
 
     (async () => {
-      const job = jobs.get(jobId);
       try {
         const galRes = await aiService.proxyJson("/api/v1/nh/gallery", "POST", { gallery: galleryId });
         if (galRes.status >= 400) throw new Error(galRes.data?.detail || "Gagal mengambil galeri nHentai");
         const galPages = galRes.data.pages || [];
         if (!galPages.length) throw new Error("Galeri kosong");
 
-        const items = [];
-        for (let i = 0; i < galPages.length; i++) {
-          const gp = galPages[i];
-          job.progress = Math.round(((i + 1) / galPages.length) * 20);
-          job.message = `Mengunduh halaman ${i + 1}/${galPages.length} dari nHentai #${galleryId}...`;
-          const imgRes = await aiService.proxyBinary(gp.proxy_url);
-          if (imgRes.status < 400) {
-            items.push({ name: gp.filename, buffer: imgRes.buffer, mimetype: imgRes.contentType });
-          }
-        }
+        job.message = `Mengunduh paralel ${galPages.length} halaman dari nHentai #${galleryId}...`;
+        saveJobMeta(job);
+
+        const items = await aiService.fetchNhPagesParallel(galPages, (done, total) => {
+          job.progress = 5 + Math.round((done / total) * 15);
+          job.message = `Mengunduh ${done}/${total} halaman dari nHentai #${galleryId}...`;
+        }, 12);
+
         await runPagesJob(jobId, items, req.body?.target_lang || "ID");
       } catch (err) {
         job.status = "failed";
         job.error = err.message || String(err);
+        saveJobMeta(job);
       }
     })();
 
@@ -213,9 +293,11 @@ function createProjectRouter() {
   });
 
   router.get("/api/status/:jobId", (req, res) => {
-    const job = jobs.get(req.params.jobId);
+    const job = loadJobMeta(req.params.jobId);
     if (!job) return res.status(404).json({ detail: "Job tidak ditemukan" });
     return res.json({
+      job_id: job.jobId,
+      base_name: job.baseName,
       status: job.status,
       progress: job.progress,
       message: job.message,
@@ -226,15 +308,6 @@ function createProjectRouter() {
     });
   });
 
-  router.get("/api/jobs/:jobId/download", (req, res) => {
-    const job = jobs.get(req.params.jobId);
-    if (!job || !job.buffer) return res.status(404).json({ detail: "File hasil belum tersedia" });
-    res.setHeader("Content-Disposition", `attachment; filename="${job.filename}"`);
-    res.type(job.isImage ? "image/png" : "application/zip");
-    return res.send(job.buffer);
-  });
-
-  // Existing session & engine endpoints
   router.get("/api/sessions", (req, res) => {
     res.json({ sessions: projectService.listSessions() });
   });

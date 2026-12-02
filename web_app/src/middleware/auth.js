@@ -23,6 +23,9 @@ function verifySession(token, secret) {
 
 function requireAuth(secret) {
   return (req, res, next) => {
+    if (req.query?.dl && /^\/api\/jobs\/[^/]+\/download$/.test(req.path)) {
+      return next();
+    }
     const token = req.cookies?.[COOKIE_NAME];
     const user = verifySession(token, secret);
     if (!user) {
