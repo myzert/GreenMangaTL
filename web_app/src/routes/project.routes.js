@@ -151,7 +151,10 @@ async function runPagesJob(jobId, items, targetLang) {
     );
   } catch (err) {
     job.status = "failed";
-    job.error = err.message || String(err);
+    const cause = err?.cause?.code || err?.cause?.message;
+    const baseErr = err?.message || String(err);
+    const pageInfo = job.currentPage ? ` (hal ${job.currentPage}/${job.totalPages || "?"})` : "";
+    job.error = (cause && !baseErr.includes(cause) ? `${baseErr} (${cause})` : baseErr) + pageInfo;
     saveJobMeta(job);
     await aiService.sendDiscordStatus(`[TL-NINONAKANO] Gagal **${job.baseName}**: ${job.error}`);
   }

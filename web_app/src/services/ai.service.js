@@ -21,27 +21,72 @@ async function proxyJson(endpoint, method = "GET", body = null) {
   return { status: res.status, data };
 }
 
-async function analyzeImage({ buffer, filename, mimetype, translator, targetLang, fontName, autoTypeset }) {
-  const fd = new FormData();
-  fd.append("file", new Blob([buffer], { type: mimetype || "image/jpeg" }), filename || "page.jpg");
-  fd.append("translator", translator || "google");
-  fd.append("target_lang", targetLang || "IND");
-  fd.append("font_name", fontName || "anime_ace_3.ttf");
-  fd.append("auto_typeset", autoTypeset ? "true" : "false");
+function formatFetchError(err) {
+  const msg = err?.message || String(err);
+  const cause = err?.cause;
+  if (!cause) return msg;
+  const detail = cause.code || cause.message || String(cause);
+  return detail && !msg.includes(detail) ? `${msg} (${detail})` : msg;
+}
 
-  const res = await fetch(`${API_BASE}/api/v1/pages/analyze`, {
-    method: "POST",
-    headers: { "X-API-Key": API_KEY },
-    body: fd,
-  });
-  const data = await res.json();
+async function fetchApiWithRetry(url, makeOptions, { retries = 3, timeoutMs = 180000 } = {}) {
+  let lastErr;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const opts = makeOptions();
+      const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+      }
+    }
+  }
+  const wrapped = new Error(formatFetchError(lastErr));
+  wrapped.cause = lastErr?.cause || lastErr;
+  throw wrapped;
+}
+
+async function analyzeImage({ buffer, filename, mimetype, translator, targetLang, fontName, autoTypeset }) {
+  const res = await fetchApiWithRetry(
+    `${API_BASE}/api/v1/pages/analyze`,
+    () => {
+      const fd = new FormData();
+      fd.append("file", new Blob([buffer], { type: mimetype || "image/jpeg" }), filename || "page.jpg");
+      fd.append("translator", translator || "google");
+      fd.append("target_lang", targetLang || "IND");
+      fd.append("font_name", fontName || "anime_ace_3.ttf");
+      fd.append("auto_typeset", autoTypeset ? "true" : "false");
+      return {
+        method: "POST",
+        headers: { "X-API-Key": API_KEY },
+        body: fd,
+      };
+    },
+    { retries: 3, timeoutMs: 180000 }
+  );
+
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { detail: text || `HTTP ${res.status}` };
+  }
   return { status: res.status, data };
 }
 
 async function proxyBinary(endpoint) {
-  const res = await fetch(`${API_BASE}${endpoint}`, {
-    headers: { "X-API-Key": API_KEY },
-  });
+  const res = await fetchApiWithRetry(
+    `${API_BASE}${endpoint}`,
+    () => ({ headers: { "X-API-Key": API_KEY } }),
+    { retries: 3, timeoutMs: 60000 }
+  );
   const arrayBuf = await res.arrayBuffer();
   return {
     status: res.status,
