@@ -1,0 +1,13 @@
+manga-image-translator/
+test_input/
+test_output/
+wheels/
+pages_store/
+jobs/
+__pycache__/
+*.pyc
+.env
+*.ckpt
+*.pth
+*.onnx
+*.zip

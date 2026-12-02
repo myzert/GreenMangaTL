@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TL-NINONAKANO — Manga Workspace</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--ink:#111;--muted:#777;--line:#e6e6e6;--paper:#fff;--bg:#f4f4f5}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+.hidden{display:none!important}
+.app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+
+.workspace{display:grid;grid-template-columns:220px minmax(320px,1fr) 310px;gap:10px;padding:10px;flex:1;min-height:0}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.panelhead{min-height:44px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-weight:750;font-size:12px;gap:8px;flex-shrink:0}
+
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.03em;font-size:13px}
+.mark{width:24px;height:24px;background:#111;color:#fff;border-radius:6px;display:grid;place-items:center;font-size:11px;flex-shrink:0}
+.muted{color:var(--muted);font-size:11px;font-weight:500}
+
+.btn{border:1px solid #dcdcdc;background:#fff;color:#111;border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:650;line-height:1.2;white-space:nowrap;transition:background .15s,border-color .15s}
+.btn:hover:not(:disabled){background:#f6f6f6;border-color:#bdbdbd}
+.btn.dark{background:#111;color:#fff;border-color:#111}
+.btn.dark:hover:not(:disabled){background:#272727}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-xs{padding:5px 8px;font-size:11px}
+
+.import-grid{padding:8px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:6px;flex-shrink:0}
+.page-list{padding:8px;overflow:auto;display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
+.pageitem{border:1px solid #ececec;border-radius:8px;padding:6px;display:flex;gap:8px;align-items:center;text-align:left;background:#fff;width:100%;flex-shrink:0}
+.pageitem.active{border-color:#111;box-shadow:0 0 0 1px #111;background:#fafafa}
+.thumb{width:38px;height:52px;object-fit:contain;background:#eee;border-radius:4px;flex-shrink:0}
+.pmeta{min-width:0;flex:1}
+.pname{font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.psub{font-size:10px;color:#888;margin-top:3px;display:flex;justify-content:space-between}
+
+.toolbar{min-height:44px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:6px 10px;flex-wrap:wrap;flex-shrink:0}
+.tool-title{font-size:11px;color:#666;font-weight:600;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
+.stage-wrap{flex:1;min-height:0;overflow:auto;background:#e9e9ec;padding:18px;display:flex;align-items:center;justify-content:center;position:relative;cursor:grab}
+.stage-wrap.panning{cursor:grabbing}
+.stage{position:relative;display:inline-block;line-height:0;box-shadow:0 6px 26px rgba(0,0,0,.14);background:#fff;flex-shrink:0;transform-origin:center center}
+.stage img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;touch-action:none}
+.bbox{fill:rgba(237,37,37,.07);stroke:#ed2525;stroke-width:2.5;vector-effect:non-scaling-stroke;cursor:move}
+.bbox.selected{stroke:#111;stroke-width:3;fill:rgba(17,17,17,.08)}
+.bbox.detecting{stroke-dasharray:10 7;animation:scan 1s linear infinite;filter:drop-shadow(0 0 4px #ff2525)}
+@keyframes scan{to{stroke-dashoffset:-34}}
+.boxlabel{font-size:22px;fill:#ed2525;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;font-weight:700;pointer-events:none}
+.resize{fill:#fff;stroke:#111;stroke-width:2.5;vector-effect:non-scaling-stroke;cursor:nwse-resize}
+
+.empty{color:#888;text-align:center;line-height:1.6;padding:30px 14px;margin:auto;font-size:12px}
+.empty strong{display:block;color:#222;margin-bottom:4px}
+
+.inspector-body{padding:12px;overflow:auto;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.label{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#777;font-weight:750;display:block;margin-bottom:4px}
+.field{width:100%;border:1px solid #e2e2e2;border-radius:7px;padding:7px 9px;font-size:12px;outline:none;background:#fff;color:#111}
+.field:focus{border-color:#111}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row4{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.divider{height:1px;background:#efefef;flex-shrink:0}
+.preview-box{border-radius:8px;background:#fafafa;border:1px solid #ececec;padding:10px;min-height:48px}
+.preview-text{font-size:12px;color:#222;line-height:1.45;margin:0;word-break:break-word}
+
+.progress-head{display:flex;justify-content:space-between;font-size:11px;margin-bottom:5px;color:#444}
+.progress{height:5px;background:#ececec;border-radius:99px;overflow:hidden}
+.progress>i{display:block;height:100%;width:0;background:#111;transition:width .25s}
+
+.statusbar{min-height:36px;background:#fff;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:4px 14px;font-size:10.5px;color:#666;overflow-x:auto;white-space:nowrap;flex-shrink:0}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#bbb;margin-right:5px;vertical-align:middle}
+.dot.red{background:#ef4444}.dot.yellow{background:#eab308}.dot.blue{background:#2563eb}.dot.green{background:#16a34a}
+.credit{margin-left:auto;color:#777}
+.credit a{color:#111;font-weight:600;text-decoration:underline}
+
+.modal-backdrop{position:fixed;inset:0;background:rgba(17,17,17,.65);backdrop-filter:blur(4px);display:grid;place-items:center;z-index:50;padding:16px}
+.modal-card{width:min(360px,100%);background:#fff;border:1px solid #e5e5e5;border-radius:14px;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.22)}
+.err-text{color:#dc2626;font-size:11.5px;margin:8px 0 0}
+
+@media(max-width:960px){
+  .app{height:auto;min-height:100dvh;overflow:auto}
+  .workspace{grid-template-columns:190px 1fr;grid-template-rows:minmax(420px,1fr) auto;overflow:visible}
+  .inspector{grid-column:1/-1;max-height:none}
+}
+@media(max-width:640px){
+  .workspace{display:flex;flex-direction:column;padding:8px;gap:8px}
+  .pages{max-height:185px}
+  .page-list{flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:8px}
+  .pageitem{min-width:140px;max-width:160px}
+  .stage-wrap{min-height:360px;max-height:62vh;padding:10px}
+  .tool-title{max-width:100%;width:100%;margin-bottom:2px}
+}
+</style>
+</head>
+<body>
+
+<div id="loginModal" class="modal-backdrop">
+  <form id="loginForm" class="modal-card">
+    <div class="brand" style="margin-bottom:10px"><span class="mark">TL</span><span>TL-NINONAKANO</span></div>
+    <p class="muted" style="margin:0 0 14px">Masuk ke Manga Translation Workspace.</p>
+    <div style="margin-bottom:10px">
+      <label class="label">Username</label>
+      <input id="loginUser" class="field" type="text" required autocomplete="username" placeholder="yuri">
+    </div>
+    <div style="margin-bottom:12px">
+      <label class="label">Password</label>
+      <input id="loginPass" class="field" type="password" required autocomplete="current-password" placeholder="••••••••">
+    </div>
+    <p id="loginErr" class="err-text hidden"></p>
+    <button type="submit" class="btn dark" style="width:100%;margin-top:10px;padding:9px">Masuk Workspace</button>
+  </form>
+</div>
+
+<div id="nhModal" class="modal-backdrop hidden">
+  <form id="nhForm" class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span class="brand"><span class="mark">NH</span><span>Import dari nhentai</span></span>
+      <button type="button" id="nhCloseBtn" class="btn btn-xs">✕</button>
+    </div>
+    <div style="margin-bottom:10px">
+      <label class="label">Gallery ID atau URL</label>
+      <input id="nhGalleryInput" class="field" type="text" required placeholder="Contoh: 557816">
+    </div>
+    <div class="row2" style="margin-bottom:12px">
+      <div>
+        <label class="label">Dari Halaman</label>
+        <input id="nhStartPage" class="field" type="number" min="1" value="1">
+      </div>
+      <div>
+        <label class="label">Sampai Halaman</label>
+        <input id="nhEndPage" class="field" type="number" min="1" value="5">
+      </div>
+    </div>
+    <p id="nhErr" class="err-text hidden"></p>
+    <button type="submit" id="nhSubmitBtn" class="btn dark" style="width:100%;margin-top:8px;padding:9px">Ambil Halaman</button>
+  </form>
+</div>
+
+<div class="app">
+<main class="workspace">
+  <section class="panel pages">
+    <div class="panelhead">
+      <span class="brand"><span class="mark">TL</span><span>TL-NINONAKANO</span></span>
+      <span id="pageCount" class="muted">0</span>
+    </div>
+    <div class="import-grid">
+      <button class="btn btn-xs" id="addImages">Images</button>
+      <button class="btn btn-xs" id="addFolder">Folder</button>
+      <button class="btn btn-xs" id="openZip">Open ZIP</button>
+      <button class="btn btn-xs dark" id="importNhBtn">Import NH</button>
+    </div>
+    <div style="padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
+      <span id="projectName" class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Untitled project</span>
+      <button class="btn btn-xs" id="logoutBtn" title="Keluar">Logout</button>
+    </div>
+    <div class="page-list" id="pageList"><div class="empty"><strong>No pages</strong>Import images, ZIP, atau NH.</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <span class="tool-title" id="activePageName">No page selected</span>
+      <button class="btn dark btn-xs" id="detectBtn" disabled>Detect &amp; TL</button>
+      <button class="btn btn-xs" id="translateAllBtn" disabled>TL All</button>
+      <button class="btn btn-xs" id="viewModeBtn" disabled>View: Original</button>
+      <button class="btn btn-xs" id="addBoxBtn" disabled>+ Box</button>
+      <button class="btn btn-xs" id="zoomOut">−</button>
+      <button class="btn btn-xs" id="fitBtn">Fit</button>
+      <button class="btn btn-xs" id="zoomIn">+</button>
+      <button class="btn dark btn-xs" id="exportBtn" disabled>Export ZIP</button>
+    </div>
+    <div class="stage-wrap" id="stageWrap">
+      <div class="empty"><strong>TL-NINONAKANO</strong>Drop gambar / ZIP ke sini atau klik Import di panel kiri.</div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="panelhead"><span>Bubble Inspector</span><span id="bubbleId" class="muted">—</span></div>
+    <div class="inspector-body">
+      <div class="row2">
+        <div>
+          <label class="label">Translator</label>
+          <select id="translatorSelect" class="field">
+            <option value="google" selected>Google (IND)</option>
+            <option value="gemini">Gemini</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="deepseek">DeepSeek</option>
+          </select>
+        </div>
+        <div>
+          <label class="label">Font</label>
+          <select id="fontSelect" class="field">
+            <option value="anime_ace_3.ttf" selected>anime_ace_3.ttf</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="label">Original text (OCR)</label>
+        <textarea id="originalText" class="field" rows="3" placeholder="OCR text will appear here..."></textarea>
+      </div>
+      <div>
+        <label class="label">Translation</label>
+        <textarea id="translatedText" class="field" rows="3" placeholder="Translated dialogue..."></textarea>
+      </div>
+      <div class="divider"></div>
+      <div class="row4">
+        <div><label class="label">X</label><input class="field" id="coordX" type="number"></div>
+        <div><label class="label">Y</label><input class="field" id="coordY" type="number"></div>
+        <div><label class="label">Width</label><input class="field" id="coordW" type="number" min="1"></div>
+        <div><label class="label">Height</label><input class="field" id="coordH" type="number" min="1"></div>
+      </div>
+      <div class="row2">
+        <button class="btn" id="deleteBox" disabled>Delete</button>
+        <button class="btn dark" id="saveBox" disabled>Apply &amp; Typeset</button>
+      </div>
+      <div class="divider"></div>
+      <div>
+        <span class="label">Live typesetting preview</span>
+        <div class="preview-box"><p class="preview-text" id="liveText">Select a bubble to preview.</p></div>
+      </div>
+      <div>
+        <div class="progress-head"><span id="processLabel">Idle</span><span id="processPct">0%</span></div>
+        <div class="progress"><i id="processBar"></i></div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer class="statusbar">
+  <span id="detectStatus"><i class="dot"></i>Bubble: Idle</span>
+  <span id="ocrStatus"><i class="dot"></i>OCR: Idle</span>
+  <span id="translationStatus"><i class="dot"></i>Translation: Idle</span>
+  <span id="typesetStatus"><i class="dot"></i>Typesetting: Idle</span>
+  <span class="credit">© TL-NINONAKANO · Powered by manga-image-translator · <a href="https://api-tl-manga.ninonakano.my.id/docs" target="_blank">OpenAPI</a></span>
+</footer>
+</div>
+
+<input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+<input id="folderInput" type="file" webkitdirectory multiple hidden>
+<input id="zipInput" type="file" accept=".zip" hidden>
+
+<script>
+const API_BASE = location.hostname === "manga-tl.ninonakano.my.id"
+  ? "https://api-tl-manga.ninonakano.my.id"
+  : `http://${location.hostname}:8080`;
+
+const $ = id => document.getElementById(id);
+const pages = [];
+let activePage = null, selectedBox = null, zoom = 1, drag = null, pan = null, viewMode = "original";
+let authToken = localStorage.getItem("tl_ninonakano_token") || "";
+const imageExt = /\.(png|jpe?g|webp)$/i;
+
+function authHeaders(extra = {}) {
+  return authToken ? { ...extra, Authorization: `Bearer ${authToken}` } : extra;
+}
+
+async function checkAuth() {
+  if (!authToken) { $("loginModal").classList.remove("hidden"); return; }
+  try {
+    const r = await fetch(`${API_BASE}/api/v1/auth/me`, { headers: authHeaders() });
+    if (r.ok) { $("loginModal").classList.add("hidden"); loadHealth(); }
+    else { localStorage.removeItem("tl_ninonakano_token"); authToken = ""; $("loginModal").classList.remove("hidden"); }
+  } catch {
+    $("loginModal").classList.remove("hidden");
+  }
+}
+
+async function loadHealth() {
+  try {
+    const r = await fetch(`${API_BASE}/api/v1/health`);
+    const d = await r.json();
+    if (Array.isArray(d.fonts) && d.fonts.length) {
+      $("fontSelect").innerHTML = "";
+      d.fonts.forEach(f => {
+        const o = document.createElement("option");
+        o.value = f; o.textContent = f;
+        if (f === "anime_ace_3.ttf") o.selected = true;
+        $("fontSelect").appendChild(o);
+      });
+    }
+  } catch {}
+}
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  $("loginErr").classList.add("hidden");
+  try {
+    const r = await fetch(`${API_BASE}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("loginUser").value.trim(), password: $("loginPass").value }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Login gagal");
+    authToken = d.token;
+    localStorage.setItem("tl_ninonakano_token", authToken);
+    $("loginModal").classList.add("hidden");
+    loadHealth();
+  } catch (err) {
+    $("loginErr").textContent = err.message;
+    $("loginErr").classList.remove("hidden");
+  }
+};
+
+$("logoutBtn").onclick = () => {
+  localStorage.removeItem("tl_ninonakano_token");
+  authToken = "";
+  $("loginModal").classList.remove("hidden");
+};
+
+function sortFiles(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:"base"});}
+function addImageFile(file,name=file.name){
+  if(!file.type.startsWith("image/") && !imageExt.test(name)) return;
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.onload=()=>{
+    pages.push({name,file,url,renderedUrl:null,pageId:null,width:img.naturalWidth,height:img.naturalHeight,boxes:[]});
+    pages.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    renderPages(); if(!activePage) selectPage(pages[0]);
+  };
+  img.onerror=()=>URL.revokeObjectURL(url);
+  img.src=url;
+}
+
+function renderPages(){
+  $("pageCount").textContent=pages.length;
+  $("pageList").innerHTML="";
+  if(!pages.length){$("pageList").innerHTML='<div class="empty"><strong>No pages</strong>Import images, ZIP, atau NH.</div>';return;}
+  pages.forEach(p=>{
+    const b=document.createElement("button");b.className="pageitem"+(p===activePage?" active":"");
+    const im=document.createElement("img");im.src=p.renderedUrl||p.url;im.className="thumb";
+    const meta=document.createElement("div");meta.className="pmeta";
+    const n=document.createElement("div");n.className="pname";n.textContent=p.name;
+    const s=document.createElement("div");s.className="psub";
+    s.innerHTML=`<span>${p.width}×${p.height}</span><span>${p.renderedUrl?"✓ ":""}${p.boxes.length}</span>`;
+    meta.append(n,s);b.append(im,meta);b.onclick=()=>selectPage(p);$("pageList").append(b);
+  });
+  $("exportBtn").disabled=!pages.length;
+  $("translateAllBtn").disabled=!pages.length;
+}
+
+function selectPage(p){
+  activePage=p;selectedBox=null;zoom=1;
+  viewMode = p.renderedUrl ? "typeset" : "original";
+  $("viewModeBtn").textContent = viewMode === "typeset" ? "View: Typeset" : "View: Original";
+  $("viewModeBtn").disabled = !p.renderedUrl;
+  renderPages();renderStage();fillInspector();
+  $("activePageName").textContent=p.name;
+  $("detectBtn").disabled=false;$("addBoxBtn").disabled=false;
+}
+
+function applyStageScale(){
+  const stage = $("stage");
+  const wrap = $("stageWrap");
+  if(!stage || !activePage) return;
+  const maxFitW = Math.max(240, wrap.clientWidth - 36);
+  const maxFitH = Math.max(240, wrap.clientHeight - 36);
+  const fitScale = Math.min(maxFitW / activePage.width, maxFitH / activePage.height, 1);
+  const targetW = Math.round(activePage.width * fitScale * zoom);
+  stage.style.width = targetW + "px";
+}
+
+function renderStage(){
+  const wrap=$("stageWrap");wrap.innerHTML="";
+  if(!activePage){wrap.innerHTML='<div class="empty"><strong>TL-NINONAKANO</strong>Drop gambar / ZIP ke sini atau klik Import di panel kiri.</div>';return;}
+  const stage=document.createElement("div");stage.className="stage";stage.id="stage";
+  const img=document.createElement("img");
+  img.src = (viewMode === "typeset" && activePage.renderedUrl) ? activePage.renderedUrl : activePage.url;
+  img.id="mangaImage";
+  img.onload=()=>{ applyStageScale(); drawBoxes(); };
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.id="overlay";svg.setAttribute("viewBox",`0 0 ${activePage.width} ${activePage.height}`);
+  svg.setAttribute("preserveAspectRatio","none");
+  stage.append(img,svg);wrap.append(stage);
+  applyStageScale();
+  drawBoxes();
+}
+
+window.addEventListener("resize", applyStageScale);
+
+function drawBoxes(){
+  const svg=$("overlay");if(!svg||!activePage)return;
+  svg.innerHTML="";
+  if(viewMode==="typeset") return;
+  activePage.boxes.forEach((box,i)=>{
+    const g=document.createElementNS("http://www.w3.org/2000/svg","g");
+    const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
+    r.setAttribute("x",box.x);r.setAttribute("y",box.y);r.setAttribute("width",box.w);r.setAttribute("height",box.h);
+    r.setAttribute("rx",Math.max(2,activePage.width*.002));
+    r.setAttribute("class","bbox"+(box===selectedBox?" selected":"")+(box.detecting?" detecting":""));
+    r.addEventListener("pointerdown",e=>startMove(e,box));
+    const label=document.createElementNS("http://www.w3.org/2000/svg","text");
+    label.setAttribute("x",box.x+5);label.setAttribute("y",Math.max(22,box.y-7));label.setAttribute("class","boxlabel");label.textContent=box.id||`B${i+1}`;
+    g.append(r,label);
+    if(box===selectedBox){
+      const h=document.createElementNS("http://www.w3.org/2000/svg","rect");
+      h.setAttribute("x",box.x+box.w-16);h.setAttribute("y",box.y+box.h-16);h.setAttribute("width",32);h.setAttribute("height",32);h.setAttribute("class","resize");
+      h.addEventListener("pointerdown",e=>startResize(e,box));g.append(h);
+    }
+    svg.append(g);
+  });
+}
+
+function svgPoint(e){
+  const svg=$("overlay"),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+function startMove(e,box){
+  e.preventDefault();e.stopPropagation();selectedBox=box;fillInspector();drawBoxes();
+  const p=svgPoint(e);drag={type:"move",box,start:p,x:box.x,y:box.y};
+  window.addEventListener("pointermove",onDrag);window.addEventListener("pointerup",endDrag,{once:true});
+}
+function startResize(e,box){
+  e.preventDefault();e.stopPropagation();const p=svgPoint(e);
+  drag={type:"resize",box,start:p,w:box.w,h:box.h};
+  window.addEventListener("pointermove",onDrag);window.addEventListener("pointerup",endDrag,{once:true});
+}
+function onDrag(e){
+  if(!drag)return;const p=svgPoint(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y,b=drag.box;
+  if(drag.type==="move"){b.x=Math.round(Math.max(0,Math.min(activePage.width-b.w,drag.x+dx)));b.y=Math.round(Math.max(0,Math.min(activePage.height-b.h,drag.y+dy)));}
+  else{b.w=Math.round(Math.max(20,Math.min(activePage.width-b.x,drag.w+dx)));b.h=Math.round(Math.max(20,Math.min(activePage.height-b.y,drag.h+dy)));}
+  fillInspector(false);drawBoxes();
+}
+function endDrag(){drag=null;window.removeEventListener("pointermove",onDrag);fillInspector();}
+
+const wrap=$("stageWrap");
+wrap.addEventListener("pointerdown",e=>{
+  if(e.target!==wrap && e.target.id!=="mangaImage" && e.target.id!=="overlay") return;
+  pan={x:e.clientX,y:e.clientY,sl:wrap.scrollLeft,st:wrap.scrollTop};
+  wrap.classList.add("panning");
+  const onPan=ev=>{if(!pan)return;wrap.scrollLeft=pan.sl-(ev.clientX-pan.x);wrap.scrollTop=pan.st-(ev.clientY-pan.y);};
+  const endPan=()=>{pan=null;wrap.classList.remove("panning");window.removeEventListener("pointermove",onPan);};
+  window.addEventListener("pointermove",onPan);window.addEventListener("pointerup",endPan,{once:true});
+});
+
+function fillInspector(updateFields=true){
+  const b=selectedBox;
+  $("bubbleId").textContent=b?(b.id||`B${activePage.boxes.indexOf(b)+1}`):"—";
+  ["coordX","coordY","coordW","coordH","originalText","translatedText","saveBox","deleteBox"].forEach(id=>$(id).disabled=!b);
+  if(!b){$("liveText").textContent="Select a bubble to preview.";return;}
+  if(updateFields){$("coordX").value=b.x;$("coordY").value=b.y;$("coordW").value=b.w;$("coordH").value=b.h;$("originalText").value=b.original||"";$("translatedText").value=b.translation||"";}
+  $("liveText").textContent=b.translation||"Translation preview will appear here.";
+}
+
+async function applyInspectorAndTypeset(){
+  if(!selectedBox||!activePage)return;
+  const b=selectedBox;
+  b.x=clamp(+$("coordX").value,0,activePage.width-1);b.y=clamp(+$("coordY").value,0,activePage.height-1);
+  b.w=clamp(+$("coordW").value,1,activePage.width-b.x);b.h=clamp(+$("coordH").value,1,activePage.height-b.y);
+  b.original=$("originalText").value;b.translation=$("translatedText").value;
+  fillInspector();drawBoxes();
+
+  if(activePage.pageId){
+    $("typesetStatus").innerHTML='<i class="dot blue"></i>Typesetting...';
+    setStatus("Typesetting",75);
+    const r = await fetch(`${API_BASE}/api/v1/pages/${activePage.pageId}/typeset`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ boxes: activePage.boxes, font_name: $("fontSelect").value, font_size_offset: 0 }),
+    });
+    if(r.ok){
+      const d = await r.json();
+      activePage.renderedUrl = `${API_BASE}${d.rendered_url}`;
+      viewMode = "typeset";
+      $("viewModeBtn").textContent = "View: Typeset";
+      $("viewModeBtn").disabled = false;
+      renderPages();renderStage();
+      $("typesetStatus").innerHTML='<i class="dot green"></i>Typesetting: Done';
+      setStatus("Typeset updated",100);
+    }
+  }
+}
+
+function clamp(n,min,max){return Number.isFinite(n)?Math.max(min,Math.min(max,n)):min;}
+["coordX","coordY","coordW","coordH"].forEach(id=>$(id).addEventListener("change",()=>{
+  if(!selectedBox)return;
+  selectedBox.x=clamp(+$("coordX").value,0,activePage.width-1);
+  selectedBox.y=clamp(+$("coordY").value,0,activePage.height-1);
+  selectedBox.w=clamp(+$("coordW").value,1,activePage.width-selectedBox.x);
+  selectedBox.h=clamp(+$("coordH").value,1,activePage.height-selectedBox.y);
+  drawBoxes();
+}));
+$("originalText").addEventListener("input",()=>{if(selectedBox)selectedBox.original=$("originalText").value;});
+$("translatedText").addEventListener("input",()=>{if(selectedBox){selectedBox.translation=$("translatedText").value;fillInspector(false);}});
+$("saveBox").onclick=applyInspectorAndTypeset;
+$("deleteBox").onclick=()=>{if(!selectedBox)return;activePage.boxes=activePage.boxes.filter(b=>b!==selectedBox);selectedBox=null;fillInspector();drawBoxes();renderPages();};
+$("addBoxBtn").onclick=()=>{
+  if(!activePage)return;
+  const b={id:`B${activePage.boxes.length+1}`,x:Math.round(activePage.width*.25),y:Math.round(activePage.height*.25),w:Math.round(activePage.width*.25),h:Math.round(activePage.height*.12),original:"",translation:""};
+  activePage.boxes.push(b);selectedBox=b;viewMode="original";$("viewModeBtn").textContent="View: Original";fillInspector();renderStage();renderPages();
+};
+$("viewModeBtn").onclick=()=>{
+  if(!activePage||!activePage.renderedUrl)return;
+  viewMode = viewMode === "original" ? "typeset" : "original";
+  $("viewModeBtn").textContent = viewMode === "typeset" ? "View: Typeset" : "View: Original";
+  renderStage();
+};
+$("fitBtn").onclick=()=>{zoom=1;applyStageScale();};
+$("zoomIn").onclick=()=>{zoom=Math.min(3,zoom+.2);applyStageScale();};
+$("zoomOut").onclick=()=>{zoom=Math.max(.4,zoom-.2);applyStageScale();};
+
+async function importZip(file){
+  try{
+    setStatus("Extracting ZIP",5);
+    const zip=await JSZip.loadAsync(file);
+    const entries=Object.values(zip.files).filter(f=>!f.dir&&imageExt.test(f.name)).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    for(let i=0;i<entries.length;i++){
+      const blob=await entries[i].async("blob");
+      const ext=entries[i].name.split(".").pop().toLowerCase();
+      const type=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
+      addImageFile(new File([blob],entries[i].name.split("/").pop(),{type}),entries[i].name);
+      setStatus("Extracting ZIP",Math.round((i+1)/Math.max(entries.length,1)*100));
+    }
+    $("projectName").textContent=file.name.replace(/\.zip$/i,"");
+    setStatus("ZIP imported",100);
+  }catch{alert("Could not read this ZIP archive.");setStatus("Import failed",0);}
+}
+
+$("openZip").onclick=()=>$("zipInput").click();
+$("addImages").onclick=()=>$("imageInput").click();
+$("addFolder").onclick=()=>$("folderInput").click();
+$("imageInput").onchange=e=>{[...e.target.files].sort(sortFiles).forEach(f=>addImageFile(f));e.target.value="";};
+$("folderInput").onchange=e=>{[...e.target.files].sort(sortFiles).forEach(f=>addImageFile(f,f.webkitRelativePath||f.name));e.target.value="";};
+$("zipInput").onchange=e=>{if(e.target.files[0])importZip(e.target.files[0]);e.target.value="";};
+
+$("importNhBtn").onclick=()=>{ $("nhErr").classList.add("hidden"); $("nhModal").classList.remove("hidden"); };
+$("nhCloseBtn").onclick=()=>$("nhModal").classList.add("hidden");
+$("nhForm").onsubmit=async e=>{
+  e.preventDefault();
+  $("nhErr").classList.add("hidden");
+  $("nhSubmitBtn").disabled=true;
+  $("nhSubmitBtn").textContent="Mengambil...";
+  try{
+    const res = await fetch(`${API_BASE}/api/v1/nh/gallery`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ gallery: $("nhGalleryInput").value.trim() }),
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.detail || "Gagal mengambil galeri NH");
+    const s = Math.max(1, parseInt($("nhStartPage").value||"1", 10));
+    const end = Math.min(data.pages.length, Math.max(s, parseInt($("nhEndPage").value||"5", 10)));
+    $("projectName").textContent = data.title;
+    $("nhModal").classList.add("hidden");
+    for(let i=s-1; i<end; i++){
+      const p = data.pages[i];
+      const imgResp = await fetch(`${API_BASE}${p.proxy_url}`, { headers: authHeaders() });
+      const blob = await imgResp.blob();
+      addImageFile(new File([blob], p.filename, { type: blob.type || "image/jpeg" }), p.filename);
+      setStatus(`Loading NH ${i-s+2}/${end-s+1}`, Math.round(((i-s+2)/(end-s+1))*100));
+    }
+    setStatus(`NH loaded (${end-s+1} pages)`, 100);
+  }catch(err){
+    $("nhErr").textContent=err.message;
+    $("nhErr").classList.remove("hidden");
+  }finally{
+    $("nhSubmitBtn").disabled=false;
+    $("nhSubmitBtn").textContent="Ambil Halaman";
+  }
+};
+
+wrap.addEventListener("dragover",e=>{e.preventDefault();wrap.style.outline="2px dashed #111";});
+wrap.addEventListener("dragleave",()=>wrap.style.outline="");
+wrap.addEventListener("drop",e=>{e.preventDefault();wrap.style.outline="";[...e.dataTransfer.files].forEach(f=>{if(f.name.toLowerCase().endsWith(".zip"))importZip(f);else addImageFile(f);});});
+
+function setStatus(label,pct){
+  $("processLabel").textContent=label;$("processPct").textContent=pct+"%";$("processBar").style.width=pct+"%";
+}
+
+async function analyzePage(p){
+  $("detectStatus").innerHTML='<i class="dot red"></i>Bubble: Detecting';
+  $("ocrStatus").innerHTML='<i class="dot yellow"></i>OCR: Scanning';
+  $("translationStatus").innerHTML='<i class="dot blue"></i>Translation: Running';
+  $("typesetStatus").innerHTML='<i class="dot"></i>Typesetting: Waiting';
+  setStatus(`Analyzing ${p.name}`,25);
+
+  const fd = new FormData();
+  fd.append("file", p.file, p.name);
+  fd.append("translator", $("translatorSelect").value);
+  fd.append("target_lang", "IND");
+  fd.append("font_name", $("fontSelect").value);
+
+  const res = await fetch(`${API_BASE}/api/v1/pages/analyze`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: fd,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.detail || "Analyze failed");
+
+  p.pageId = data.page_id;
+  p.renderedUrl = `${API_BASE}${data.rendered_url}`;
+  p.boxes = (data.boxes || []).map(b => ({ ...b, detecting: true }));
+  if (p === activePage) { viewMode = "original"; renderStage(); }
+
+  setStatus("Scanning detected bubbles", 70);
+  await new Promise(r => setTimeout(r, 850));
+  p.boxes.forEach(b => b.detecting = false);
+
+  $("detectStatus").innerHTML=`<i class="dot green"></i>Bubble: ${p.boxes.length} found`;
+  $("ocrStatus").innerHTML='<i class="dot green"></i>OCR: Ready';
+  $("translationStatus").innerHTML='<i class="dot green"></i>Translation: Ready';
+  $("typesetStatus").innerHTML='<i class="dot green"></i>Typesetting: Done';
+  setStatus("Complete", 100);
+
+  if (p === activePage) {
+    selectedBox = p.boxes[0] || null;
+    viewMode = "typeset";
+    $("viewModeBtn").textContent = "View: Typeset";
+    $("viewModeBtn").disabled = false;
+    renderStage(); fillInspector();
+  }
+  renderPages();
+}
+
+$("detectBtn").onclick = async () => {
+  if (!activePage) return;
+  $("detectBtn").disabled = true;
+  try { await analyzePage(activePage); }
+  catch (err) { alert(err.message); setStatus("Error", 0); }
+  finally { $("detectBtn").disabled = false; }
+};
+
+$("translateAllBtn").onclick = async () => {
+  if (!pages.length) return;
+  $("translateAllBtn").disabled = true;
+  for (let i = 0; i < pages.length; i++) {
+    selectPage(pages[i]);
+    await analyzePage(pages[i]);
+  }
+  $("translateAllBtn").disabled = false;
+};
+
+$("exportBtn").onclick=async()=>{
+  if(!pages.length)return;
+  const zip=new JSZip();const folder=zip.folder("TL-NINONAKANO-export");
+  for(let i=0;i<pages.length;i++){
+    const p=pages[i];
+    if(p.renderedUrl){
+      const resp = await fetch(p.renderedUrl);
+      const blob = await resp.blob();
+      folder.file(`page-${String(i+1).padStart(3,"0")}.png`,blob);
+    } else {
+      const img=new Image();img.src=p.url;await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=p.width;canvas.height=p.height;
+      const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+      folder.file(`page-${String(i+1).padStart(3,"0")}.png`,blob);
+    }
+    setStatus("Exporting ZIP",Math.round((i+1)/pages.length*100));
+  }
+  const meta=pages.map((p,i)=>({page:i+1,name:p.name,width:p.width,height:p.height,bubbles:p.boxes.map(b=>({id:b.id,x:b.x,y:b.y,width:b.w,height:b.h,original:b.original,translation:b.translation}))}));
+  folder.file("coordinates.json",JSON.stringify(meta,null,2));
+  const blob=await zip.generateAsync({type:"blob"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="TL-NINONAKANO-export.zip";a.click();URL.revokeObjectURL(a.href);
+  setStatus("Export complete",100);
+};
+
+checkAuth();
+</script>
+</body>
+</html>
