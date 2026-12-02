@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <title>TL-NINONAKANO — <%= session.name %></title>
-  <link rel="stylesheet" href="/public/css/workspace.css">
+  <link rel="stylesheet" href="/public/css/workspace.css?v=2">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
@@ -33,15 +33,14 @@
       <span id="pageCount" class="muted">0</span>
     </div>
     <div class="import-grid">
-      <label class="btn btn-xs" for="imageInput" style="text-align:center">Images</label>
-      <label class="btn btn-xs" for="folderInput" style="text-align:center">Folder</label>
-      <label class="btn btn-xs" for="zipInput" style="text-align:center">Open ZIP</label>
+      <button type="button" class="btn btn-xs dark" id="addFilesBtn">+ Upload Foto/ZIP</button>
+      <button type="button" class="btn btn-xs" id="addFolderBtn">Folder</button>
       <button type="button" class="btn btn-xs dark" id="importNhBtn">Import NH</button>
+      <a class="btn btn-xs" href="/proyek" style="text-align:center;text-decoration:none">Proyek</a>
     </div>
     <div class="session-box">
       <input id="projectNameInput" class="field" style="padding:5px 8px;font-size:11px" value="<%= session.name %>" title="Nama Project">
       <div class="session-actions">
-        <a class="btn btn-xs" href="/proyek" style="text-decoration:none">Proyek</a>
         <button class="btn btn-xs" id="shareSessionBtn" title="Salin link project untuk kolaborasi">Share</button>
         <button class="btn btn-xs" id="newSessionBtn" title="Buat session baru">+ New</button>
         <a class="btn btn-xs" href="/logout" style="text-decoration:none">Logout</a>
@@ -64,12 +63,12 @@
       <button class="btn dark btn-xs" id="exportBtn" disabled>Export ZIP</button>
     </div>
     <div class="stage-wrap" id="stageWrap">
-      <div class="empty center-upload">
+      <div class="empty center-upload" id="dropZone">
+        <div style="font-size:24px;margin-bottom:6px">✦</div>
         <strong>TL-NINONAKANO</strong>
-        <p style="margin:4px 0 14px;color:#666">Klik atau drop gambar / ZIP ke sini untuk langsung translate.</p>
+        <p style="margin:4px 0 14px;color:#666">Drag &amp; drop foto manga atau file <b>.ZIP / .CBZ</b> ke sini</p>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-          <label for="imageInput" class="btn dark">Upload Gambar</label>
-          <label for="zipInput" class="btn">Upload ZIP</label>
+          <button type="button" class="btn dark" id="pickFilesBtn">Pilih File (Foto / ZIP)</button>
           <button type="button" class="btn" id="centerNhBtn">Import NH</button>
         </div>
       </div>
@@ -145,13 +144,12 @@
 </footer>
 </div>
 
-<input id="imageInput" class="sr-file" type="file" accept="image/*,.png,.jpg,.jpeg,.webp" multiple>
-<input id="folderInput" class="sr-file" type="file" webkitdirectory multiple>
-<input id="zipInput" class="sr-file" type="file" accept=".zip,application/zip">
+<input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.bmp,.zip,.cbz,image/*" multiple hidden>
+<input id="folderInput" type="file" webkitdirectory multiple hidden>
 
 <script>
   window.INITIAL_SESSION = <%- JSON.stringify(session) %>;
 </script>
-<script src="/public/js/workspace.js"></script>
+<script src="/public/js/workspace.js?v=2"></script>
 </body>
 </html>

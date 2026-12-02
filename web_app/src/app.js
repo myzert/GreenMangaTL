@@ -20,7 +20,7 @@ app.set("views", path.join(__dirname, "views"));
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 app.use(cookieParser());
-app.use("/public", express.static(path.join(__dirname, "public")));
+app.use("/public", express.static(path.join(__dirname, "public"), { maxAge: 0, etag: false, setHeaders: (res) => res.setHeader("Cache-Control", "no-store") }));
 
 app.use(createAuthRouter({ username: AUTH_USERNAME, password: AUTH_PASSWORD, sessionSecret: SESSION_SECRET }));
 app.use(requireAuth(SESSION_SECRET), createProjectRouter());

@@ -161,24 +161,21 @@ function applyStageScale() {
 }
 
 function bindCenterUpload() {
-  const cn = $("centerNhBtn");
-  const card = document.querySelector(".center-upload");
+  const pf = $("pickFilesBtn"), cn = $("centerNhBtn"), dz = $("dropZone");
+  if (pf) pf.onclick = e => { e.stopPropagation(); $("fileInput").click(); };
   if (cn) cn.onclick = e => { e.stopPropagation(); $("importNhBtn").click(); };
-  if (card) card.onclick = e => {
-    if (e.target.closest("button") || e.target.closest("label")) return;
-    $("imageInput").click();
-  };
+  if (dz) dz.onclick = e => { if (e.target.tagName !== "BUTTON") $("fileInput").click(); };
 }
 
 function renderStage() {
   const wrap = $("stageWrap"); wrap.innerHTML = "";
   if (!activePage) {
-    wrap.innerHTML = `<div class="empty center-upload" style="cursor:pointer">
+    wrap.innerHTML = `<div class="empty center-upload" id="dropZone" style="cursor:pointer">
+      <div style="font-size:24px;margin-bottom:6px">✦</div>
       <strong>TL-NINONAKANO</strong>
-      <p style="margin:4px 0 14px;color:#666">Klik atau drop gambar / ZIP ke sini untuk langsung translate.</p>
+      <p style="margin:4px 0 14px;color:#666">Drag &amp; drop foto manga atau file <b>.ZIP / .CBZ</b> ke sini</p>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-        <label for="imageInput" class="btn dark">Upload Gambar</label>
-        <label for="zipInput" class="btn">Upload ZIP</label>
+        <button type="button" class="btn dark" id="pickFilesBtn">Pilih File (Foto / ZIP)</button>
         <button type="button" class="btn" id="centerNhBtn">Import NH</button>
       </div>
     </div>`;
@@ -445,10 +442,23 @@ async function importZip(file) {
   } catch { alert("Could not read this ZIP archive."); setStatus("Import failed", 0); }
 }
 
+async function handlePickedFiles(fileList) {
+  const arr = [...fileList].sort(sortFiles);
+  for (const f of arr) {
+    const low = f.name.toLowerCase();
+    if (low.endsWith(".zip") || low.endsWith(".cbz")) {
+      await importZip(f);
+    } else {
+      addImageFile(f, f.webkitRelativePath || f.name, true);
+    }
+  }
+}
+
 bindCenterUpload();
-$("imageInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f)); e.target.value = ""; };
-$("folderInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f, f.webkitRelativePath || f.name)); e.target.value = ""; };
-$("zipInput").onchange = e => { if (e.target.files[0]) importZip(e.target.files[0]); e.target.value = ""; };
+$("addFilesBtn").onclick = () => $("fileInput").click();
+$("addFolderBtn").onclick = () => $("folderInput").click();
+$("fileInput").onchange = e => { handlePickedFiles(e.target.files); e.target.value = ""; };
+$("folderInput").onchange = e => { handlePickedFiles(e.target.files); e.target.value = ""; };
 
 $("importNhBtn").onclick = () => { $("nhErr").classList.add("hidden"); $("nhModal").classList.remove("hidden"); };
 $("nhCloseBtn").onclick = () => $("nhModal").classList.add("hidden");
@@ -483,11 +493,23 @@ $("nhForm").onsubmit = async e => {
   }
 };
 
-wrap.addEventListener("dragover", e => { e.preventDefault(); wrap.style.outline = "2px dashed #111"; });
-wrap.addEventListener("dragleave", () => wrap.style.outline = "");
+wrap.addEventListener("dragover", e => {
+  e.preventDefault();
+  const dz = $("dropZone");
+  if (dz) dz.classList.add("dragover");
+  else wrap.style.outline = "2px dashed #111";
+});
+wrap.addEventListener("dragleave", () => {
+  const dz = $("dropZone");
+  if (dz) dz.classList.remove("dragover");
+  wrap.style.outline = "";
+});
 wrap.addEventListener("drop", e => {
-  e.preventDefault(); wrap.style.outline = "";
-  [...e.dataTransfer.files].forEach(f => { if (f.name.toLowerCase().endsWith(".zip")) importZip(f); else addImageFile(f); });
+  e.preventDefault();
+  const dz = $("dropZone");
+  if (dz) dz.classList.remove("dragover");
+  wrap.style.outline = "";
+  handlePickedFiles(e.dataTransfer.files);
 });
 
 $("shareSessionBtn").onclick = async () => {
