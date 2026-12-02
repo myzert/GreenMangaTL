@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Login — TL-NINONAKANO</title>
+  <link rel="stylesheet" href="/public/css/workspace.css">
+</head>
+<body class="login-body">
+  <form class="modal-card" method="POST" action="/login">
+    <div class="brand" style="margin-bottom:10px"><span class="mark">TL</span><span>TL-NINONAKANO</span></div>
+    <p class="muted" style="margin:0 0 16px">Masuk ke Manga Translation Workspace.</p>
+    <input type="hidden" name="nextUrl" value="<%= nextUrl %>">
+    <div style="margin-bottom:10px">
+      <label class="label">Username</label>
+      <input class="field" type="text" name="username" required autocomplete="username" placeholder="yuri">
+    </div>
+    <div style="margin-bottom:12px">
+      <label class="label">Password</label>
+      <input class="field" type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+    </div>
+    <% if (error) { %>
+      <p class="err-text"><%= error %></p>
+    <% } %>
+    <button type="submit" class="btn dark" style="width:100%;margin-top:10px;padding:10px">Masuk Workspace</button>
+  </form>
+</body>
+</html>

@@ -209,6 +209,7 @@ def _analyze_sync(
     font_name: str,
     glossary: Dict[str, str],
     api_key: str,
+    auto_typeset: bool = True,
 ):
     if api_key:
         if "gemini" in translator_name:
@@ -256,8 +257,9 @@ def _analyze_sync(
                         target_lang=target_lang,
                         glossary=glossary,
                     )
-                rendered = loop.run_until_complete(engine._run_text_rendering(cfg, ctx))
-                ctx.result = Image.fromarray(rendered) if not isinstance(rendered, Image.Image) else rendered
+                if auto_typeset:
+                    rendered = loop.run_until_complete(engine._run_text_rendering(cfg, ctx))
+                    ctx.result = Image.fromarray(rendered) if not isinstance(rendered, Image.Image) else rendered
             return ctx, cfg
         finally:
             loop.close()
@@ -369,6 +371,7 @@ async def analyze_page(
     font_name: str = Form("anime_ace_3.ttf"),
     glossary_json: str = Form("{}"),
     api_key: str = Form(""),
+    auto_typeset: bool = Form(True),
     user: str = Depends(require_auth),
 ):
     """Run Bubble Detection + OCR + AI Translation + Inpainting on a single manga page."""
@@ -393,7 +396,7 @@ async def analyze_page(
 
     try:
         ctx, cfg = await asyncio.to_thread(
-            _analyze_sync, img, translator, target_lang, font_name, glossary, api_key.strip()
+            _analyze_sync, img, translator, target_lang, font_name, glossary, api_key.strip(), auto_typeset
         )
     except Exception as exc:
         traceback.print_exc()

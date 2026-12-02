@@ -1,0 +1,16 @@
+{
+  "name": "tl-ninonakano-web",
+  "version": "2.0.0",
+  "description": "TL-NINONAKANO Manga Translation Workspace (Express + EJS + Python AI Engine)",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/app.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.5",
+    "ejs": "^3.1.10",
+    "express": "^4.21.1",
+    "multer": "^1.4.5-lts.1"
+  }
+}

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>TL-NINONAKANO — <%= session.name %></title>
+  <link rel="stylesheet" href="/public/css/workspace.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+<div id="nhModal" class="modal-backdrop hidden">
+  <form id="nhForm" class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span class="brand"><span class="mark">NH</span><span>Import Full Gallery NH</span></span>
+      <button type="button" id="nhCloseBtn" class="btn btn-xs">✕</button>
+    </div>
+    <p class="muted" style="margin:0 0 12px">Masukkan Gallery ID atau URL nhentai — semua halaman akan dimuat otomatis.</p>
+    <div style="margin-bottom:12px">
+      <label class="label">Gallery ID / URL</label>
+      <input id="nhGalleryInput" class="field" type="text" required placeholder="Contoh: 557816">
+    </div>
+    <p id="nhErr" class="err-text hidden"></p>
+    <button type="submit" id="nhSubmitBtn" class="btn dark" style="width:100%;margin-top:8px;padding:9px">Import Semua Halaman</button>
+  </form>
+</div>
+
+<div class="app">
+<main class="workspace">
+  <!-- LEFT: Pages & Session Controls (No Navbar) -->
+  <section class="panel pages">
+    <div class="panelhead">
+      <span class="brand"><span class="mark">TL</span><span>TL-NINONAKANO</span></span>
+      <span id="pageCount" class="muted">0</span>
+    </div>
+    <div class="import-grid">
+      <button class="btn btn-xs" id="addImages">Images</button>
+      <button class="btn btn-xs" id="addFolder">Folder</button>
+      <button class="btn btn-xs" id="openZip">Open ZIP</button>
+      <button class="btn btn-xs dark" id="importNhBtn">Import NH</button>
+    </div>
+    <div class="session-box">
+      <input id="projectNameInput" class="field" style="padding:5px 8px;font-size:11px" value="<%= session.name %>" title="Nama Project">
+      <div class="session-actions">
+        <button class="btn btn-xs" id="shareSessionBtn" title="Salin link project untuk kolaborasi">Share</button>
+        <button class="btn btn-xs" id="newSessionBtn" title="Buat session baru">+ New</button>
+        <a class="btn btn-xs" href="/logout" style="text-decoration:none">Logout</a>
+      </div>
+    </div>
+    <div class="page-list" id="pageList"><div class="empty"><strong>No pages</strong>Import images, ZIP, atau NH.</div></div>
+  </section>
+
+  <!-- CENTER: Image Editor & Workflow Toolbar -->
+  <section class="panel">
+    <div class="toolbar">
+      <span class="tool-title" id="activePageName">No page selected</span>
+      <button class="btn dark btn-xs" id="detectBtn" disabled>1. Detect Bubbles</button>
+      <button class="btn dark btn-xs" id="confirmBtn" disabled>2. Confirm &amp; Typeset</button>
+      <button class="btn btn-xs" id="viewModeBtn" disabled>View: Original</button>
+      <button class="btn btn-xs" id="addBoxBtn" disabled>+ Box</button>
+      <button class="btn btn-xs" id="zoomOut">−</button>
+      <button class="btn btn-xs" id="fitBtn">Fit</button>
+      <button class="btn btn-xs" id="zoomIn">+</button>
+      <button class="btn dark btn-xs" id="exportBtn" disabled>Export ZIP</button>
+    </div>
+    <div class="stage-wrap" id="stageWrap">
+      <div class="empty"><strong>TL-NINONAKANO</strong>Drop gambar / ZIP ke sini atau klik Import di panel kiri.</div>
+    </div>
+  </section>
+
+  <!-- RIGHT: Bubble Inspector & Workflow -->
+  <aside class="panel">
+    <div class="panelhead"><span>Bubble Inspector</span><span id="bubbleId" class="muted">—</span></div>
+    <div class="inspector-body">
+      <div class="workflow-strip" id="workflowStrip">
+        <span class="wf-step active" data-wf="idle">Upload</span>
+        <span class="wf-step" data-wf="detected">Detect</span>
+        <span class="wf-step" data-wf="review">Adjust</span>
+        <span class="wf-step" data-wf="confirmed">Confirm</span>
+      </div>
+      <div class="row2">
+        <div>
+          <label class="label">Translator</label>
+          <select id="translatorSelect" class="field">
+            <option value="google" selected>Google (IND)</option>
+            <option value="gemini">Gemini</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="deepseek">DeepSeek</option>
+          </select>
+        </div>
+        <div>
+          <label class="label">Font</label>
+          <select id="fontSelect" class="field">
+            <option value="anime_ace_3.ttf" selected>anime_ace_3.ttf</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="label">Original text (OCR)</label>
+        <textarea id="originalText" class="field" rows="3" placeholder="Klik bubble untuk lihat/edit teks OCR..."></textarea>
+      </div>
+      <div>
+        <label class="label">Translation</label>
+        <textarea id="translatedText" class="field" rows="3" placeholder="Edit terjemahan sebelum konfirmasi..."></textarea>
+      </div>
+      <div class="divider"></div>
+      <div class="row4">
+        <div><label class="label">X</label><input class="field" id="coordX" type="number"></div>
+        <div><label class="label">Y</label><input class="field" id="coordY" type="number"></div>
+        <div><label class="label">Width</label><input class="field" id="coordW" type="number" min="1"></div>
+        <div><label class="label">Height</label><input class="field" id="coordH" type="number" min="1"></div>
+      </div>
+      <div class="row2">
+        <button class="btn" id="deleteBox" disabled>Delete</button>
+        <button class="btn dark" id="saveBox" disabled>Apply Box</button>
+      </div>
+      <div class="divider"></div>
+      <div>
+        <span class="label">Live typesetting preview</span>
+        <div class="preview-box"><p class="preview-text" id="liveText">Klik bubble di gambar untuk edit posisi &amp; teks.</p></div>
+      </div>
+      <div>
+        <div class="progress-head"><span id="processLabel">Idle</span><span id="processPct">0%</span></div>
+        <div class="progress"><i id="processBar"></i></div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer class="statusbar">
+  <span id="detectStatus"><i class="dot"></i>Bubble: Idle</span>
+  <span id="ocrStatus"><i class="dot"></i>OCR: Idle</span>
+  <span id="translationStatus"><i class="dot"></i>Translation: Idle</span>
+  <span id="typesetStatus"><i class="dot"></i>Typesetting: Idle</span>
+  <span>Session: <code id="sessionCode"><%= session.sessionId %></code></span>
+  <span class="credit">© TL-NINONAKANO · Powered by manga-image-translator · <a href="<%= apiDocsUrl %>" target="_blank">OpenAPI</a></span>
+</footer>
+</div>
+
+<input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+<input id="folderInput" type="file" webkitdirectory multiple hidden>
+<input id="zipInput" type="file" accept=".zip" hidden>
+
+<script>
+  window.INITIAL_SESSION = <%- JSON.stringify(session) %>;
+</script>
+<script src="/public/js/workspace.js"></script>
+</body>
+</html>

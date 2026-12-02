@@ -11,3 +11,5 @@ __pycache__/
 *.pth
 *.onnx
 *.zip
+web_app/node_modules/
+web_app/storage/
