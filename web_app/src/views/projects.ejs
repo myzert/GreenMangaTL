@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Proyek — TL-NINONAKANO</title>
+  <link rel="stylesheet" href="/public/css/workspace.css">
+  <style>
+    .proj-shell{max-width:960px;margin:24px auto;padding:0 16px 48px}
+    .proj-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+    .proj-new{display:flex;gap:8px;align-items:center}
+    .proj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+    .proj-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+    .proj-title{font-weight:750;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .proj-meta{font-size:11px;color:#777;display:flex;justify-content:space-between}
+    .proj-actions{display:flex;gap:6px;margin-top:auto}
+    .proj-foot{margin-top:24px;text-align:center;font-size:11px;color:#777}
+  </style>
+</head>
+<body>
+  <div class="proj-shell">
+    <div class="proj-head">
+      <div class="brand"><span class="mark">TL</span><span>TL-NINONAKANO — Daftar Proyek</span></div>
+      <div class="proj-new">
+        <form method="POST" action="/proyek/new" style="display:flex;gap:6px">
+          <input class="field" name="name" placeholder="Nama Chapter / Proyek baru" style="width:200px">
+          <button type="submit" class="btn dark">+ Proyek Baru</button>
+        </form>
+        <a href="/logout" class="btn" style="text-decoration:none">Logout</a>
+      </div>
+    </div>
+
+    <% if (!sessions.length) { %>
+      <div class="panel" style="padding:36px;text-align:center">
+        <p class="muted" style="margin:0 0 12px">Belum ada proyek tersimpan.</p>
+        <form method="POST" action="/proyek/new"><button type="submit" class="btn dark">Buat Proyek Pertama</button></form>
+      </div>
+    <% } else { %>
+      <div class="proj-grid">
+        <% sessions.forEach(s => { %>
+          <div class="proj-card">
+            <div class="proj-title"><%= s.name %></div>
+            <div class="proj-meta">
+              <span><%= s.pageCount %> halaman · <strong><%= s.workflowStage %></strong></span>
+              <code><%= s.sessionId %></code>
+            </div>
+            <div class="proj-meta">
+              <span>Update: <%= new Date(s.updatedAt).toLocaleString('id-ID') %></span>
+            </div>
+            <div class="proj-actions">
+              <a href="/edit/<%= s.sessionId %>" class="btn dark" style="flex:1;text-align:center;text-decoration:none">Buka Editor</a>
+              <button type="button" class="btn" onclick="copyShare('<%= s.sessionId %>')">Share</button>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    <% } %>
+
+    <div class="proj-foot">
+      © TL-NINONAKANO · Powered by manga-image-translator · <a href="<%= apiDocsUrl %>" target="_blank">OpenAPI</a>
+    </div>
+  </div>
+  <script>
+    function copyShare(id){
+      const url = location.origin + "/edit/" + id;
+      if(navigator.clipboard) navigator.clipboard.writeText(url).then(()=>alert("Link proyek disalin:\n"+url));
+      else prompt("Salin link proyek:", url);
+    }
+  </script>
+</body>
+</html>

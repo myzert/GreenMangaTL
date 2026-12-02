@@ -10,10 +10,27 @@ function createProjectRouter() {
 
   router.get("/", (req, res) => {
     const session = projectService.createSession({ owner: req.user, name: "Chapter 01" });
-    return res.redirect(`/project/${session.sessionId}`);
+    return res.redirect(`/edit/${session.sessionId}`);
   });
 
-  router.get("/project/:sessionId", (req, res) => {
+  router.get(["/proyek", "/projects"], (req, res) => {
+    const sessions = projectService.listSessions();
+    res.render("projects", {
+      user: req.user,
+      sessions,
+      apiDocsUrl: "https://api-tl-manga.ninonakano.my.id/docs",
+    });
+  });
+
+  router.post("/proyek/new", (req, res) => {
+    const session = projectService.createSession({
+      owner: req.user,
+      name: (req.body?.name || "").trim() || "Chapter Baru",
+    });
+    return res.redirect(`/edit/${session.sessionId}`);
+  });
+
+  router.get(["/edit/:sessionId", "/project/:sessionId"], (req, res) => {
     let session = projectService.getSession(req.params.sessionId);
     if (!session) {
       session = projectService.createSession({ owner: req.user, name: "Shared Project" });

@@ -73,15 +73,40 @@ function hydrateSession() {
 
 function sortFiles(a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }); }
 
-function addImageFile(file, name = file.name) {
+const autoQueue = [];
+let autoWorkerRunning = false;
+
+async function processAutoQueue() {
+  if (autoWorkerRunning) return;
+  autoWorkerRunning = true;
+  try {
+    while (autoQueue.length > 0) {
+      const p = autoQueue.shift();
+      if (!p || p.confirmed) continue;
+      selectPage(p);
+      await translateSinglePage(p);
+    }
+  } catch (err) {
+    console.error(err);
+  } finally {
+    autoWorkerRunning = false;
+  }
+}
+
+function addImageFile(file, name = file.name, autoTranslate = true) {
   if (!file.type.startsWith("image/") && !imageExt.test(name)) return;
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.onload = () => {
-    pages.push({ name, file, url, renderedUrl: null, pageId: null, confirmed: false, width: img.naturalWidth, height: img.naturalHeight, boxes: [] });
+    const pageObj = { name, file, url, renderedUrl: null, pageId: null, confirmed: false, width: img.naturalWidth, height: img.naturalHeight, boxes: [] };
+    pages.push(pageObj);
     pages.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     renderPages();
     if (!activePage) selectPage(pages[0]);
+    if (autoTranslate) {
+      autoQueue.push(pageObj);
+      processAutoQueue();
+    }
   };
   img.onerror = () => URL.revokeObjectURL(url);
   img.src = url;
@@ -135,18 +160,28 @@ function applyStageScale() {
   stage.style.width = Math.round(activePage.width * fitScale * zoom) + "px";
 }
 
+function bindCenterUpload() {
+  const ci = $("centerImagesBtn"), cz = $("centerZipBtn"), cn = $("centerNhBtn");
+  const card = document.querySelector(".center-upload");
+  if (ci) ci.onclick = e => { e.stopPropagation(); $("imageInput").click(); };
+  if (cz) cz.onclick = e => { e.stopPropagation(); $("zipInput").click(); };
+  if (cn) cn.onclick = e => { e.stopPropagation(); $("importNhBtn").click(); };
+  if (card) card.onclick = e => { if (e.target.tagName !== "BUTTON") $("imageInput").click(); };
+}
+
 function renderStage() {
   const wrap = $("stageWrap"); wrap.innerHTML = "";
   if (!activePage) {
-    wrap.innerHTML = `<div class="empty center-upload">
+    wrap.innerHTML = `<div class="empty center-upload" style="cursor:pointer">
       <strong>TL-NINONAKANO</strong>
-      <p style="margin:4px 0 14px;color:#666">Drop gambar atau file ZIP ke sini untuk langsung mulai.</p>
+      <p style="margin:4px 0 14px;color:#666">Klik atau drop gambar / ZIP ke sini untuk langsung translate.</p>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-        <button type="button" class="btn dark" onclick="document.getElementById('imageInput').click()">Upload Gambar</button>
-        <button type="button" class="btn" onclick="document.getElementById('zipInput').click()">Upload ZIP</button>
-        <button type="button" class="btn" onclick="document.getElementById('importNhBtn').click()">Import NH</button>
+        <button type="button" class="btn dark" id="centerImagesBtn">Upload Gambar</button>
+        <button type="button" class="btn" id="centerZipBtn">Upload ZIP</button>
+        <button type="button" class="btn" id="centerNhBtn">Import NH</button>
       </div>
     </div>`;
+    bindCenterUpload();
     return;
   }
   const stage = document.createElement("div"); stage.className = "stage"; stage.id = "stage";
@@ -219,6 +254,7 @@ function endDrag() { drag = null; window.removeEventListener("pointermove", onDr
 
 const wrap = $("stageWrap");
 wrap.addEventListener("pointerdown", e => {
+  if (!activePage) return;
   if (e.target !== wrap && e.target.id !== "mangaImage" && e.target.id !== "overlay") return;
   pan = { x: e.clientX, y: e.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop };
   wrap.classList.add("panning");
@@ -411,9 +447,7 @@ async function importZip(file) {
 $("openZip").onclick = () => $("zipInput").click();
 $("addImages").onclick = () => $("imageInput").click();
 $("addFolder").onclick = () => $("folderInput").click();
-if ($("centerImagesBtn")) $("centerImagesBtn").onclick = () => $("imageInput").click();
-if ($("centerZipBtn")) $("centerZipBtn").onclick = () => $("zipInput").click();
-if ($("centerNhBtn")) $("centerNhBtn").onclick = () => $("importNhBtn").click();
+bindCenterUpload();
 $("imageInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f)); e.target.value = ""; };
 $("folderInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f, f.webkitRelativePath || f.name)); e.target.value = ""; };
 $("zipInput").onchange = e => { if (e.target.files[0]) importZip(e.target.files[0]); e.target.value = ""; };
@@ -460,9 +494,9 @@ wrap.addEventListener("drop", e => {
 
 $("shareSessionBtn").onclick = async () => {
   await saveSessionToServer();
-  const url = `${location.origin}/project/${session.sessionId}`;
-  try { await navigator.clipboard.writeText(url); alert(`Link session disalin:\n${url}`); }
-  catch { prompt("Salin link session ini untuk dibagikan:", url); }
+  const url = `${location.origin}/edit/${session.sessionId}`;
+  try { await navigator.clipboard.writeText(url); alert(`Link proyek disalin:\n${url}`); }
+  catch { prompt("Salin link proyek ini untuk dibagikan:", url); }
 };
 
 $("newSessionBtn").onclick = () => { location.href = "/"; };
