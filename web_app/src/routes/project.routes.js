@@ -96,18 +96,29 @@ async function runPagesJob(jobId, items, targetLang) {
       job.message = `${i + 1}/${items.length} Menerjemahkan ${item.name}...`;
       saveJobMeta(job);
 
-      const res = await aiService.analyzeImage({
-        buffer: item.buffer,
-        filename: item.name,
-        mimetype: item.mimetype || "image/jpeg",
-        translator: "google",
-        targetLang: lang,
-        fontName: "anime_ace_3.ttf",
-        autoTypeset: true,
-      });
+      let res = null;
+      let lastErr = null;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          res = await aiService.analyzeImage({
+            buffer: item.buffer,
+            filename: item.name,
+            mimetype: item.mimetype || "image/jpeg",
+            translator: "google",
+            targetLang: lang,
+            fontName: "anime_ace_3.ttf",
+            autoTypeset: true,
+          });
+          if (res.status < 400) break;
+          lastErr = new Error(res.data?.detail || `AI Engine error (${res.status})`);
+        } catch (e) {
+          lastErr = e;
+        }
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 4000));
+      }
 
-      if (res.status >= 400) {
-        throw new Error(res.data?.detail || `AI Engine error (${res.status})`);
+      if (!res || res.status >= 400) {
+        throw lastErr || new Error("AI Engine error");
       }
 
       const pageId = res.data.page_id;

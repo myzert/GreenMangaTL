@@ -2,6 +2,7 @@
 """TL-NINONAKANO REST API Engine (Auth, API Key, OpenAPI, Real OCR/Translate/Typeset)."""
 
 import asyncio
+import gc
 import hashlib
 import hmac
 import json
@@ -441,17 +442,27 @@ async def analyze_page(
             }
         )
 
-    _pages_store[page_id] = {
-        "page_id": page_id,
-        "filename": file.filename,
-        "width": img.width,
-        "height": img.height,
-        "ctx": ctx,
-        "cfg": cfg,
-        "orig_path": orig_path,
-        "inpainted_path": inpainted_path,
-        "rendered_path": rendered_path,
-    }
+    if auto_typeset:
+        # Free heavy numpy/tensor buffers immediately so 200+ page batches never OOM
+        del ctx
+        gc.collect()
+    else:
+        # Keep only the 5 most recent pages in RAM for manual re-typeset
+        if len(_pages_store) >= 5:
+            oldest_key = next(iter(_pages_store))
+            _pages_store.pop(oldest_key, None)
+            gc.collect()
+        _pages_store[page_id] = {
+            "page_id": page_id,
+            "filename": file.filename,
+            "width": img.width,
+            "height": img.height,
+            "ctx": ctx,
+            "cfg": cfg,
+            "orig_path": orig_path,
+            "inpainted_path": inpainted_path,
+            "rendered_path": rendered_path,
+        }
 
     _send_discord_status(f"[TL-NINONAKANO] `{file.filename}` selesai ({len(boxes)} bubble, translator={translator})")
 
