@@ -138,7 +138,15 @@ function applyStageScale() {
 function renderStage() {
   const wrap = $("stageWrap"); wrap.innerHTML = "";
   if (!activePage) {
-    wrap.innerHTML = '<div class="empty"><strong>TL-NINONAKANO</strong>Drop gambar / ZIP ke sini atau klik Import di panel kiri.</div>';
+    wrap.innerHTML = `<div class="empty center-upload">
+      <strong>TL-NINONAKANO</strong>
+      <p style="margin:4px 0 14px;color:#666">Drop gambar atau file ZIP ke sini untuk langsung mulai.</p>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <button type="button" class="btn dark" onclick="document.getElementById('imageInput').click()">Upload Gambar</button>
+        <button type="button" class="btn" onclick="document.getElementById('zipInput').click()">Upload ZIP</button>
+        <button type="button" class="btn" onclick="document.getElementById('importNhBtn').click()">Import NH</button>
+      </div>
+    </div>`;
     return;
   }
   const stage = document.createElement("div"); stage.className = "stage"; stage.id = "stage";
@@ -329,7 +337,15 @@ async function translateSinglePage(p) {
   p.pageId = data.page_id;
   p.renderedUrl = `/api/engine/image/${data.page_id}/rendered?v=${Date.now()}`;
   p.confirmed = true;
-  p.boxes = (data.boxes || []).map(b => ({ ...b, detecting: false }));
+  p.boxes = (data.boxes || []).map(b => ({ ...b, detecting: true }));
+
+  if (p === activePage) {
+    viewMode = "original";
+    renderStage();
+    setStatus(`Detected ${p.boxes.length} bubbles...`, 80);
+    await new Promise(r => setTimeout(r, 850));
+  }
+  p.boxes.forEach(b => b.detecting = false);
 
   setWorkflow("confirmed");
   $("detectStatus").innerHTML = `<i class="dot green"></i>Bubble: ${p.boxes.length} found`;
@@ -395,6 +411,9 @@ async function importZip(file) {
 $("openZip").onclick = () => $("zipInput").click();
 $("addImages").onclick = () => $("imageInput").click();
 $("addFolder").onclick = () => $("folderInput").click();
+if ($("centerImagesBtn")) $("centerImagesBtn").onclick = () => $("imageInput").click();
+if ($("centerZipBtn")) $("centerZipBtn").onclick = () => $("zipInput").click();
+if ($("centerNhBtn")) $("centerNhBtn").onclick = () => $("importNhBtn").click();
 $("imageInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f)); e.target.value = ""; };
 $("folderInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f, f.webkitRelativePath || f.name)); e.target.value = ""; };
 $("zipInput").onchange = e => { if (e.target.files[0]) importZip(e.target.files[0]); e.target.value = ""; };
