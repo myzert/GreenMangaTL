@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 import cv2
 import numpy as np
 import requests
+import torch
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Security, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -98,6 +99,7 @@ _pages_store: Dict[str, Dict[str, Any]] = {}
 def get_engine() -> MangaTranslator:
     global _engine
     if _engine is None:
+        torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
         use_gpu = os.environ.get("MIT_USE_GPU", "0") == "1"
         default_font = FONTS_DIR / "anime_ace_3.ttf"
         _engine = MangaTranslator(
@@ -210,6 +212,7 @@ def _analyze_sync(
     glossary: Dict[str, str],
     api_key: str,
     auto_typeset: bool = True,
+    fast_mode: bool = True,
 ):
     if api_key:
         if "gemini" in translator_name:
@@ -230,9 +233,15 @@ def _analyze_sync(
             translator=Translator(translator_name),
             target_lang=target_lang,
         ),
-        detector=DetectorConfig(detector=Detector.default),
+        detector=DetectorConfig(
+            detector=Detector.default,
+            detection_size=1280 if fast_mode else 2048,
+        ),
         ocr=OcrConfig(ocr=Ocr.ocr48px, min_text_length=2, prob=0.35, ignore_bubble=5),
-        inpainter=InpainterConfig(inpainter=Inpainter.lama_large),
+        inpainter=InpainterConfig(
+            inpainter=Inpainter.lama_large,
+            inpainting_size=1024 if fast_mode else 2048,
+        ),
         render=RenderConfig(
             renderer=Renderer.manga2Eng,
             direction=Direction.h if target_lang.upper() in {"IND", "ENG"} else Direction.auto,
@@ -372,6 +381,7 @@ async def analyze_page(
     glossary_json: str = Form("{}"),
     api_key: str = Form(""),
     auto_typeset: bool = Form(True),
+    fast_mode: bool = Form(True),
     user: str = Depends(require_auth),
 ):
     """Run Bubble Detection + OCR + AI Translation + Inpainting on a single manga page."""
@@ -396,7 +406,7 @@ async def analyze_page(
 
     try:
         ctx, cfg = await asyncio.to_thread(
-            _analyze_sync, img, translator, target_lang, font_name, glossary, api_key.strip(), auto_typeset
+            _analyze_sync, img, translator, target_lang, font_name, glossary, api_key.strip(), auto_typeset, fast_mode
         )
     except Exception as exc:
         traceback.print_exc()

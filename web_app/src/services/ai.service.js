@@ -50,12 +50,26 @@ async function proxyBinary(endpoint) {
   };
 }
 
-async function fetchNhPagesParallel(pages, onProgress, concurrency = 12) {
+async function fetchNhPagesParallel(pages, onProgress, concurrency = 6) {
   const results = new Array(pages.length);
   let nextIdx = 0;
   let doneCount = 0;
   const headers = { "User-Agent": "TL-NINONAKANO/2.0" };
   if (NH_API_KEY) headers["Authorization"] = `Key ${NH_API_KEY}`;
+
+  async function fetchWithRetry(url, hdrs, retries = 3) {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        const r = await fetch(url, { headers: hdrs, signal: AbortSignal.timeout(25000) });
+        if (r.ok) {
+          const ab = await r.arrayBuffer();
+          return { buffer: Buffer.from(ab), mimetype: r.headers.get("content-type") || "image/jpeg" };
+        }
+      } catch {}
+      if (attempt < retries) await new Promise((r) => setTimeout(r, 400 * attempt));
+    }
+    return null;
+  }
 
   async function worker() {
     while (true) {
@@ -65,13 +79,12 @@ async function fetchNhPagesParallel(pages, onProgress, concurrency = 12) {
       const rawUrl = decodeURIComponent(String(gp.proxy_url || "").split("url=")[1] || "");
       const targetUrl = rawUrl || `${API_BASE}${gp.proxy_url}`;
       const fetchHeaders = rawUrl ? headers : { "X-API-Key": API_KEY };
-      const r = await fetch(targetUrl, { headers: fetchHeaders });
-      if (r.ok) {
-        const ab = await r.arrayBuffer();
+      const fetched = await fetchWithRetry(targetUrl, fetchHeaders, 3);
+      if (fetched) {
         results[i] = {
           name: gp.filename,
-          buffer: Buffer.from(ab),
-          mimetype: r.headers.get("content-type") || "image/jpeg",
+          buffer: fetched.buffer,
+          mimetype: fetched.mimetype,
         };
       }
       doneCount++;

@@ -302,7 +302,9 @@ function createProjectRouter() {
         const items = await aiService.fetchNhPagesParallel(galPages, (done, total) => {
           job.progress = 5 + Math.round((done / total) * 15);
           job.message = `Mengunduh ${done}/${total} halaman dari nHentai #${galleryId}...`;
-        }, 12);
+        }, 6);
+
+        if (!items.length) throw new Error("Semua unduhan halaman nHentai gagal");
 
         await runPagesJob(jobId, items, req.body?.target_lang || "ID");
       } catch (err) {
