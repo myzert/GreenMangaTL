@@ -161,12 +161,13 @@ function applyStageScale() {
 }
 
 function bindCenterUpload() {
-  const ci = $("centerImagesBtn"), cz = $("centerZipBtn"), cn = $("centerNhBtn");
+  const cn = $("centerNhBtn");
   const card = document.querySelector(".center-upload");
-  if (ci) ci.onclick = e => { e.stopPropagation(); $("imageInput").click(); };
-  if (cz) cz.onclick = e => { e.stopPropagation(); $("zipInput").click(); };
   if (cn) cn.onclick = e => { e.stopPropagation(); $("importNhBtn").click(); };
-  if (card) card.onclick = e => { if (e.target.tagName !== "BUTTON") $("imageInput").click(); };
+  if (card) card.onclick = e => {
+    if (e.target.closest("button") || e.target.closest("label")) return;
+    $("imageInput").click();
+  };
 }
 
 function renderStage() {
@@ -176,8 +177,8 @@ function renderStage() {
       <strong>TL-NINONAKANO</strong>
       <p style="margin:4px 0 14px;color:#666">Klik atau drop gambar / ZIP ke sini untuk langsung translate.</p>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-        <button type="button" class="btn dark" id="centerImagesBtn">Upload Gambar</button>
-        <button type="button" class="btn" id="centerZipBtn">Upload ZIP</button>
+        <label for="imageInput" class="btn dark">Upload Gambar</label>
+        <label for="zipInput" class="btn">Upload ZIP</label>
         <button type="button" class="btn" id="centerNhBtn">Import NH</button>
       </div>
     </div>`;
@@ -444,9 +445,6 @@ async function importZip(file) {
   } catch { alert("Could not read this ZIP archive."); setStatus("Import failed", 0); }
 }
 
-$("openZip").onclick = () => $("zipInput").click();
-$("addImages").onclick = () => $("imageInput").click();
-$("addFolder").onclick = () => $("folderInput").click();
 bindCenterUpload();
 $("imageInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f)); e.target.value = ""; };
 $("folderInput").onchange = e => { [...e.target.files].sort(sortFiles).forEach(f => addImageFile(f, f.webkitRelativePath || f.name)); e.target.value = ""; };

@@ -33,10 +33,10 @@
       <span id="pageCount" class="muted">0</span>
     </div>
     <div class="import-grid">
-      <button class="btn btn-xs" id="addImages">Images</button>
-      <button class="btn btn-xs" id="addFolder">Folder</button>
-      <button class="btn btn-xs" id="openZip">Open ZIP</button>
-      <button class="btn btn-xs dark" id="importNhBtn">Import NH</button>
+      <label class="btn btn-xs" for="imageInput" style="text-align:center">Images</label>
+      <label class="btn btn-xs" for="folderInput" style="text-align:center">Folder</label>
+      <label class="btn btn-xs" for="zipInput" style="text-align:center">Open ZIP</label>
+      <button type="button" class="btn btn-xs dark" id="importNhBtn">Import NH</button>
     </div>
     <div class="session-box">
       <input id="projectNameInput" class="field" style="padding:5px 8px;font-size:11px" value="<%= session.name %>" title="Nama Project">
@@ -66,10 +66,10 @@
     <div class="stage-wrap" id="stageWrap">
       <div class="empty center-upload">
         <strong>TL-NINONAKANO</strong>
-        <p style="margin:4px 0 14px;color:#666">Drop gambar atau file ZIP ke sini untuk langsung mulai.</p>
+        <p style="margin:4px 0 14px;color:#666">Klik atau drop gambar / ZIP ke sini untuk langsung translate.</p>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-          <button type="button" class="btn dark" id="centerImagesBtn">Upload Gambar</button>
-          <button type="button" class="btn" id="centerZipBtn">Upload ZIP</button>
+          <label for="imageInput" class="btn dark">Upload Gambar</label>
+          <label for="zipInput" class="btn">Upload ZIP</label>
           <button type="button" class="btn" id="centerNhBtn">Import NH</button>
         </div>
       </div>
@@ -145,9 +145,9 @@
 </footer>
 </div>
 
-<input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
-<input id="folderInput" type="file" webkitdirectory multiple hidden>
-<input id="zipInput" type="file" accept=".zip" hidden>
+<input id="imageInput" class="sr-file" type="file" accept="image/*,.png,.jpg,.jpeg,.webp" multiple>
+<input id="folderInput" class="sr-file" type="file" webkitdirectory multiple>
+<input id="zipInput" class="sr-file" type="file" accept=".zip,application/zip">
 
 <script>
   window.INITIAL_SESSION = <%- JSON.stringify(session) %>;

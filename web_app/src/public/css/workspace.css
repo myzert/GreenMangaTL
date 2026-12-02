@@ -4,6 +4,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px I
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
 .hidden{display:none!important}
+.sr-file{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .login-body{display:grid;place-items:center;min-height:100dvh;padding:16px}
 .app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
 
