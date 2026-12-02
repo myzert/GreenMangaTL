@@ -31,6 +31,9 @@ function saveJobMeta(job) {
     progress: job.progress,
     message: job.message,
     isImage: job.isImage,
+    currentPage: job.currentPage || 0,
+    totalPages: job.totalPages || 0,
+    pages: job.pages || [],
     filename: job.filename || null,
     filePath: job.filePath || null,
     dlToken: job.dlToken,
@@ -67,14 +70,30 @@ async function runPagesJob(jobId, items, targetLang) {
   const lang = mapLang(targetLang);
   const outZip = new AdmZip();
   const overlays = [];
+  const pagesDir = path.join(JOBS_DIR, jobId, "pages");
+  fs.mkdirSync(pagesDir, { recursive: true });
+  job.totalPages = items.length;
+  job.pages = items.map((it, idx) => {
+    const rawFile = `raw_${String(idx + 1).padStart(3, "0")}.bin`;
+    fs.writeFileSync(path.join(pagesDir, rawFile), it.buffer);
+    return {
+      index: idx,
+      name: it.name,
+      raw_url: `/api/jobs/${jobId}/page/${idx}/raw`,
+      rendered_url: null,
+    };
+  });
+  saveJobMeta(job);
+
   let singlePngBuffer = null;
   let singleFilename = "translated.png";
 
   try {
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
+      job.currentPage = i + 1;
       job.progress = Math.round(((i + 0.1) / items.length) * 85) + 10;
-      job.message = `Menerjemahkan halaman ${i + 1}/${items.length} (${item.name})...`;
+      job.message = `${i + 1}/${items.length} Menerjemahkan ${item.name}...`;
       saveJobMeta(job);
 
       const res = await aiService.analyzeImage({
@@ -98,12 +117,16 @@ async function runPagesJob(jobId, items, targetLang) {
       }
 
       const outName = `page_${String(i + 1).padStart(3, "0")}_${path.parse(item.name).name}.png`;
+      fs.writeFileSync(path.join(pagesDir, `ren_${String(i + 1).padStart(3, "0")}.png`), imgRes.buffer);
+      job.pages[i].rendered_url = `/api/jobs/${jobId}/page/${i}/rendered`;
+
       if (items.length === 1) {
         singlePngBuffer = imgRes.buffer;
         singleFilename = outName;
       }
       outZip.addFile(outName, imgRes.buffer);
       overlays.push({ page: i + 1, name: item.name, bubbles: res.data.boxes || [] });
+      saveJobMeta(job);
     }
 
     job.isImage = items.length === 1;
@@ -292,6 +315,22 @@ function createProjectRouter() {
     return res.json({ job_id: jobId });
   });
 
+  router.get("/api/jobs/:jobId/page/:idx/:kind", (req, res) => {
+    const safe = String(req.params.jobId).replace(/[^a-zA-Z0-9_-]/g, "");
+    const idx = Number(req.params.idx);
+    const kind = req.params.kind;
+    if (!Number.isInteger(idx) || idx < 0 || !["raw", "rendered"].includes(kind)) {
+      return res.status(400).json({ detail: "Invalid parameters" });
+    }
+    const pagesDir = path.join(JOBS_DIR, safe, "pages");
+    const fname = kind === "raw"
+      ? `raw_${String(idx + 1).padStart(3, "0")}.bin`
+      : `ren_${String(idx + 1).padStart(3, "0")}.png`;
+    const fpath = path.join(pagesDir, fname);
+    if (!fs.existsSync(fpath)) return res.status(404).json({ detail: "Page not ready" });
+    return res.sendFile(fpath);
+  });
+
   router.get("/api/status/:jobId", (req, res) => {
     const job = loadJobMeta(req.params.jobId);
     if (!job) return res.status(404).json({ detail: "Job tidak ditemukan" });
@@ -301,6 +340,9 @@ function createProjectRouter() {
       status: job.status,
       progress: job.progress,
       message: job.message,
+      current_page: job.currentPage || 0,
+      total_pages: job.totalPages || 0,
+      pages: job.pages || [],
       is_image: job.isImage,
       download_url: job.status === "completed" ? `/api/jobs/${job.jobId}/download` : null,
       overlays: job.status === "completed" ? job.overlays : null,

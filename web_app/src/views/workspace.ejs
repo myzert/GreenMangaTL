@@ -128,6 +128,12 @@
     </div>
 
     <!-- Preview & Export Section -->
+    <div id="pageNavBar" class="hidden mb-4 flex items-center justify-between bg-slate-900/60 border border-slate-800 rounded-xl px-4 py-2.5">
+      <button id="prevPageBtn" type="button" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium disabled:opacity-40">&larr; Prev</button>
+      <span id="pageNavLabel" class="text-xs font-semibold text-slate-300">Halaman 1 / 1</span>
+      <button id="nextPageBtn" type="button" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium disabled:opacity-40">Next &rarr;</button>
+    </div>
+
     <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <!-- Raw Preview -->
       <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 flex flex-col">
@@ -226,6 +232,44 @@
 
     let selectedFiles = [];
     let latestOverlayJson = null;
+    let jobPages = [];
+    let currentViewIdx = 0;
+
+    const pageNavBar = document.getElementById('pageNavBar');
+    const prevPageBtn = document.getElementById('prevPageBtn');
+    const nextPageBtn = document.getElementById('nextPageBtn');
+    const pageNavLabel = document.getElementById('pageNavLabel');
+
+    function renderJobPageView(idx) {
+      if (!jobPages.length) return;
+      currentViewIdx = Math.max(0, Math.min(idx, jobPages.length - 1));
+      const p = jobPages[currentViewIdx];
+      pageNavBar.classList.remove('hidden');
+      pageNavLabel.textContent = `Halaman ${currentViewIdx + 1} / ${jobPages.length} (${p.name})`;
+      prevPageBtn.disabled = currentViewIdx === 0;
+      nextPageBtn.disabled = currentViewIdx >= jobPages.length - 1;
+
+      if (p.raw_url) {
+        rawPreview.src = p.raw_url;
+        rawPreview.classList.remove('hidden');
+        rawPlaceholder.classList.add('hidden');
+        rawMeta.textContent = `${currentViewIdx + 1}/${jobPages.length}`;
+      }
+      if (p.rendered_url) {
+        archiveReadyBox.classList.add('hidden');
+        resultPreview.src = p.rendered_url;
+        resultPreview.classList.remove('hidden');
+        resultPlaceholder.classList.add('hidden');
+      } else {
+        resultPreview.classList.add('hidden');
+        archiveReadyBox.classList.add('hidden');
+        resultPlaceholder.textContent = `Halaman ${currentViewIdx + 1} sedang diterjemahkan...`;
+        resultPlaceholder.classList.remove('hidden');
+      }
+    }
+
+    prevPageBtn.addEventListener('click', () => renderJobPageView(currentViewIdx - 1));
+    nextPageBtn.addEventListener('click', () => renderJobPageView(currentViewIdx + 1));
 
     function log(msg) {
       const time = new Date().toLocaleTimeString();
@@ -361,6 +405,9 @@
       rawMeta.textContent = '-';
       translateBtn.disabled = true;
       progressWrapper.classList.add('hidden');
+      pageNavBar.classList.add('hidden');
+      jobPages = [];
+      currentViewIdx = 0;
       resetResultUI();
       setStatus('Session baru siap', 'idle');
       log('Session baru dibuat.');
@@ -378,10 +425,18 @@
         log(`Memulihkan job #${jobId}...`);
         let data = await (await fetch(`/api/status/${jobId}`)).json();
         if (data.status === 'processing') {
+          if (Array.isArray(data.pages) && data.pages.length) {
+            jobPages = data.pages;
+            renderJobPageView(currentViewIdx);
+          }
           updateProgress(data.progress || 10, data.message || 'Melanjutkan proses...');
           data = await pollJobStatus(jobId);
         }
         if (data.status === 'completed') {
+          if (Array.isArray(data.pages) && data.pages.length) {
+            jobPages = data.pages;
+            renderJobPageView(0);
+          }
           const isImg = !!data.is_image;
           const ext = isImg ? 'png' : 'zip';
           showOutput(data.download_url, `${data.base_name || baseName}_translated.${ext}`, isImg, data.overlays || null);
@@ -405,10 +460,22 @@
         if (!res.ok) throw new Error(`Gagal cek status (${res.status})`);
         const data = await res.json();
 
-        if (data.progress !== undefined) {
-          updateProgress(data.progress, data.message || 'Memproses halaman...');
+        if (Array.isArray(data.pages) && data.pages.length) {
+          const prevLen = jobPages.length;
+          jobPages = data.pages;
+          renderJobPageView(prevLen === 0 ? 0 : currentViewIdx);
         }
-        if (data.status === 'completed' || data.status === 'done') return data;
+        if (data.progress !== undefined) {
+          const countLabel = data.total_pages ? `${data.current_page || 0}/${data.total_pages} · ` : '';
+          updateProgress(data.progress, `${countLabel}${data.message || 'Memproses halaman...'}`);
+        }
+        if (data.status === 'completed' || data.status === 'done') {
+          if (Array.isArray(data.pages) && data.pages.length) {
+            jobPages = data.pages;
+            renderJobPageView(currentViewIdx);
+          }
+          return data;
+        }
         if (data.status === 'failed' || data.status === 'error') {
           throw new Error(data.error || 'Proses gagal di server.');
         }
@@ -547,6 +614,10 @@
       if (isImage) {
         archiveReadyBox.classList.add('hidden');
         resultPreview.src = url;
+        resultPreview.classList.remove('hidden');
+      } else if (jobPages.length && jobPages[currentViewIdx]?.rendered_url) {
+        archiveReadyBox.classList.add('hidden');
+        resultPreview.src = jobPages[currentViewIdx].rendered_url;
         resultPreview.classList.remove('hidden');
       } else {
         resultPreview.classList.add('hidden');
