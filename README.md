@@ -69,6 +69,7 @@ bash start.sh
 ```
 Then open:
 - **Test UI Playground**: `http://localhost:8080/ui`
+- **Live Server Status**: `http://localhost:8080/status` (real-time SSE telemetry, CPU/RAM/Disk, batch queue & activity logs)
 - **Swagger OpenAPI Docs**: `http://localhost:8080/docs`
 - **ReDoc**: `http://localhost:8080/redoc`
 

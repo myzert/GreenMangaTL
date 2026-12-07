@@ -26,7 +26,7 @@ import torch
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Security, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -59,8 +59,9 @@ from manga_translator.config import (  # noqa: E402
 )
 from manga_translator.translators import TranslatorChain, dispatch as mit_dispatch  # noqa: E402
 from manga_translator.utils import TextBlock  # noqa: E402
-from batch_manager import cancel_batch, create_batch, extract_images_from_uploads, get_batch, run_batch_job  # noqa: E402
+from batch_manager import _batches, cancel_batch, create_batch, extract_images_from_uploads, get_batch, run_batch_job  # noqa: E402
 from cv_detector import (  # noqa: E402
+    _rtdetr_model,
     build_structured_cv_output,
     detect_language,
     detect_rtdetr_v2,
@@ -159,6 +160,117 @@ _engine: Optional[MangaTranslator] = None
 _engine_thread_lock = threading.Lock()
 _pages_store: Dict[str, Dict[str, Any]] = {}
 _debug_store: Dict[str, Dict[str, Any]] = {}
+
+_SERVER_STARTED_AT = time.time()
+_server_stats: Dict[str, Any] = {
+    "total_requests": 0,
+    "active_requests": 0,
+    "failed_requests": 0,
+    "pages_processed": 0,
+    "total_bubbles": 0,
+    "total_text_regions": 0,
+    "recent_jobs": [],
+}
+
+
+def _record_job_metric(endpoint: str, filename: str, status: str, duration_ms: int, detail: str = "", bubbles: int = 0, regions: int = 0) -> None:
+    _server_stats["pages_processed"] += 1
+    _server_stats["total_bubbles"] += bubbles
+    _server_stats["total_text_regions"] += regions
+    if status != "ok":
+        _server_stats["failed_requests"] += 1
+    _server_stats["recent_jobs"].append(
+        {
+            "time": time.strftime("%H:%M:%S"),
+            "endpoint": endpoint,
+            "filename": filename,
+            "status": status,
+            "duration_ms": duration_ms,
+            "detail": detail,
+        }
+    )
+    if len(_server_stats["recent_jobs"]) > 20:
+        _server_stats["recent_jobs"] = _server_stats["recent_jobs"][-20:]
+
+
+def _get_ram_info() -> Dict[str, float]:
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                meminfo[k.strip()] = int(v.strip().split()[0])
+        total_kb = meminfo.get("MemTotal", 0)
+        avail_kb = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+        used_kb = max(0, total_kb - avail_kb)
+        return {
+            "total_gb": round(total_kb / 1048576, 2),
+            "used_gb": round(used_kb / 1048576, 2),
+            "percent": round((used_kb / max(1, total_kb)) * 100, 1),
+        }
+    except Exception:
+        return {"total_gb": 0.0, "used_gb": 0.0, "percent": 0.0}
+
+
+def _collect_live_status() -> Dict[str, Any]:
+    import shutil
+    import cv_detector as _cvd
+
+    ram = _get_ram_info()
+    du = shutil.disk_usage(str(BASE_DIR))
+    disk_total = round(du.total / (1024 ** 3), 2)
+    disk_used = round(du.used / (1024 ** 3), 2)
+    disk_pct = round((du.used / max(1, du.total)) * 100, 1)
+    try:
+        load_1m = float(os.getloadavg()[0])
+    except Exception:
+        load_1m = 0.0
+
+    batches_summary = [
+        {
+            "batch_id": b["batch_id"],
+            "status": b["status"],
+            "progress": b["progress"],
+            "completed_pages": b["completed_pages"],
+            "total_pages": b["total_pages"],
+            "duration_ms": b["duration_ms"],
+        }
+        for b in list(_batches.values())[-10:]
+    ]
+
+    return {
+        "service": APP_NAME,
+        "version": APP_VERSION,
+        "uptime_seconds": int(time.time() - _SERVER_STARTED_AT),
+        "compute": {
+            "device": get_compute_device(),
+            "cuda_available": torch.cuda.is_available(),
+            "engine_loaded": _engine is not None,
+            "rtdetr_loaded": getattr(_cvd, "_rtdetr_model", None) is not None,
+        },
+        "system": {
+            "cpu_cores": os.cpu_count() or 1,
+            "load_1m": load_1m,
+            "ram_total_gb": ram["total_gb"],
+            "ram_used_gb": ram["used_gb"],
+            "ram_percent": ram["percent"],
+            "disk_total_gb": disk_total,
+            "disk_used_gb": disk_used,
+            "disk_percent": disk_pct,
+        },
+        "metrics": {
+            "total_requests": _server_stats["total_requests"],
+            "active_requests": _server_stats["active_requests"],
+            "failed_requests": _server_stats["failed_requests"],
+            "pages_processed": _server_stats["pages_processed"],
+            "total_bubbles": _server_stats["total_bubbles"],
+            "total_text_regions": _server_stats["total_text_regions"],
+            "cached_pages": len(_pages_store),
+            "debug_records": len(_debug_store),
+        },
+        "batches": batches_summary,
+        "recent_jobs": _server_stats["recent_jobs"],
+    }
 
 
 def get_engine() -> MangaTranslator:
@@ -482,20 +594,62 @@ class NhImportRequest(BaseModel):
     api_key: Optional[str] = Field(default=None, description="Optional override nhentai v2 API key")
 
 
+@app.middleware("http")
+async def _track_requests_middleware(request, call_next):
+    if not request.url.path.startswith("/api/v1/status"):
+        _server_stats["total_requests"] += 1
+    _server_stats["active_requests"] += 1
+    try:
+        response = await call_next(request)
+        if response.status_code >= 500:
+            _server_stats["failed_requests"] += 1
+        return response
+    finally:
+        _server_stats["active_requests"] = max(0, _server_stats["active_requests"] - 1)
+
+
 @app.get("/", tags=["System"])
 async def root():
-    """API-only root index with OpenAPI and Test UI links."""
+    """API-only root index with OpenAPI, Test UI, and Live Status links."""
     return {
         "service": APP_NAME,
         "version": APP_VERSION,
         "license": "GPL-3.0",
         "auth_enabled": AUTH_ENABLED,
         "playground": "/ui",
+        "live_status": "/status",
+        "status_json": "/api/v1/status",
         "docs": "/docs",
         "redoc": "/redoc",
         "openapi": "/openapi.json",
         "health": "/api/v1/health",
     }
+
+
+@app.get("/status", response_class=HTMLResponse, tags=["System"])
+async def live_status_page():
+    """Built-in Live Server Status Dashboard (SSE real-time telemetry)."""
+    html_path = BASE_DIR / "status.html"
+    if not html_path.exists():
+        raise HTTPException(status_code=404, detail="Status page not found")
+    return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/v1/status", tags=["System"])
+async def get_live_status():
+    """Real-time server status JSON (CPU, RAM, Disk, Compute Device, Active Requests, Batch Queue, Recent Jobs)."""
+    return _collect_live_status()
+
+
+@app.get("/api/v1/status/stream", tags=["System"])
+async def stream_live_status():
+    """Server-Sent Events (SSE) stream pushing live server telemetry every 2 seconds."""
+    async def event_generator():
+        while True:
+            yield f"data: {json.dumps(_collect_live_status())}\n\n"
+            await asyncio.sleep(2)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @app.get("/ui", response_class=HTMLResponse, tags=["System"])
@@ -711,6 +865,15 @@ def _run_manga_ocr_engine_sync(
     if len(_debug_store) >= 20:
         _debug_store.pop(next(iter(_debug_store)), None)
     _debug_store[debug_id] = result
+    _record_job_metric(
+        "/api/v1/analyze",
+        filename,
+        "ok",
+        duration_ms,
+        f"{len(structured['bubbles'])} bubbles, {len(structured['text_regions'])} regions",
+        bubbles=len(structured["bubbles"]),
+        regions=len(structured["text_regions"]),
+    )
     return result
 
 
@@ -956,6 +1119,15 @@ async def analyze_page(
         }
 
     _send_discord_status(f"[{APP_NAME}] `{file.filename}` selesai ({len(boxes)} bubble, translator={translator})")
+    _record_job_metric(
+        "/api/v1/pages/analyze",
+        file.filename or "page.png",
+        "ok",
+        0,
+        f"translator={translator}, {len(boxes)} boxes",
+        bubbles=len(boxes),
+        regions=len(boxes),
+    )
 
     payload: Dict[str, Any] = {
         "page_id": page_id,
