@@ -309,6 +309,62 @@ def detect_rtdetr_v2(
     return sort_reading_order(boxes, mode=reading_order)
 
 
+def find_bubble_for_region(
+    img_np: np.ndarray,
+    rtdetr_bubbles: List[Dict[str, Any]],
+    rx1: int,
+    ry1: int,
+    rx2: int,
+    ry2: int,
+) -> Optional[Dict[str, int]]:
+    """Find the enclosing speech bubble (RT-DETR-v2 first, then OpenCV white-bubble contour fallback)."""
+    ih, iw = img_np.shape[:2]
+    rw, rh = max(1, rx2 - rx1), max(1, ry2 - ry1)
+    r_tuple = (rx1, ry1, rw, rh)
+
+    best_b = None
+    best_score = 0.0
+    for b in rtdetr_bubbles:
+        bw, bh = b.get("w", 0), b.get("h", 0)
+        bx, by = b.get("x", 0), b.get("y", 0)
+        if bw <= 0 or bh <= 0:
+            continue
+        b_tuple = (bx, by, bw, bh)
+        if _center_inside(r_tuple, b_tuple):
+            # Prefer tightest enclosing bubble with decent overlap
+            score = 1.0 + _iou(r_tuple, b_tuple)
+        else:
+            score = _iou(r_tuple, b_tuple)
+        if score > best_score and score >= 0.2:
+            best_score = score
+            best_b = {"x": int(bx), "y": int(by), "width": int(bw), "height": int(bh)}
+
+    if best_b is not None:
+        return best_b
+
+    # OpenCV fallback: find enclosing bright bubble contour around text center on inpainted image
+    cx = max(0, min(iw - 1, (rx1 + rx2) // 2))
+    cy = max(0, min(ih - 1, (ry1 + ry2) // 2))
+    gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY) if img_np.ndim == 3 else img_np
+    if gray[cy, cx] < 180:
+        return None
+
+    # Local ROI around text box to keep contour search fast
+    pad = max(rw, rh, 120)
+    lx1, ly1 = max(0, rx1 - pad), max(0, ry1 - pad)
+    lx2, ly2 = min(iw, rx2 + pad), min(ih, ry2 + pad)
+    roi = gray[ly1:ly2, lx1:lx2]
+    _, th = cv2.threshold(roi, 200, 255, cv2.THRESH_BINARY)
+    contours, _ = cv2.findContours(th, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    rcx, rcy = cx - lx1, cy - ly1
+    for c in contours:
+        if cv2.pointPolygonTest(c, (float(rcx), float(rcy)), False) >= 0:
+            bx, by, bw, bh = cv2.boundingRect(c)
+            if bw >= rw * 0.8 and bh >= rh * 0.8 and bw < iw * 0.85 and bh < ih * 0.85:
+                return {"x": int(lx1 + bx), "y": int(ly1 + by), "width": int(bw), "height": int(bh)}
+    return None
+
+
 def build_structured_cv_output(
     img: Image.Image,
     raw_detections: List[Dict[str, Any]],

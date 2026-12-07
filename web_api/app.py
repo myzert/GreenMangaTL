@@ -28,7 +28,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Security, Uploa
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -65,6 +65,7 @@ from cv_detector import (  # noqa: E402
     build_structured_cv_output,
     detect_language,
     detect_rtdetr_v2,
+    find_bubble_for_region,
     generate_text_masks,
     get_compute_device,
     is_rtdetr_available,
@@ -341,6 +342,128 @@ def _parse_enum(enum_cls: Any, value: str, fallback: Any) -> Any:
         return fallback
 
 
+def _free_memory() -> None:
+    gc.collect()
+    if torch.cuda.is_available():
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+def _wrap_text_to_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_w: int) -> List[str]:
+    words = text.replace("\n", " ").split()
+    if not words:
+        return []
+    lines: List[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        cand = f"{cur} {w}"
+        bbox = draw.textbbox((0, 0), cand, font=font, stroke_width=2)
+        if (bbox[2] - bbox[0]) <= max_w:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    return lines
+
+
+def _render_fitted_text(
+    inpainted_img: Image.Image,
+    regions: List[Any],
+    rtdetr_bubbles: List[Dict[str, Any]],
+    font_path: Path,
+    font_size_offset: int = 0,
+) -> Image.Image:
+    """Render translated text strictly inside each detected bubble & page frame (zero overflow)."""
+    out = inpainted_img.convert("RGB").copy()
+    inp_np = np.array(out)
+    draw = ImageDraw.Draw(out)
+    iw, ih = out.size
+    margin = 8
+
+    for reg in regions or []:
+        text = (getattr(reg, "translation", None) or getattr(reg, "text", "") or "").strip()
+        if not text:
+            continue
+
+        xyxy = [int(v) for v in (reg.xyxy.tolist() if hasattr(reg.xyxy, "tolist") else reg.xyxy)]
+        rx1, ry1, rx2, ry2 = xyxy
+        bubble = find_bubble_for_region(inp_np, rtdetr_bubbles, rx1, ry1, rx2, ry2)
+        reg._bubble_box = bubble
+
+        if bubble:
+            bx, by, bw, bh = bubble["x"], bubble["y"], bubble["width"], bubble["height"]
+            pad_x = max(6, int(bw * 0.12))
+            pad_y = max(6, int(bh * 0.12))
+            tx1 = max(margin, bx + pad_x)
+            ty1 = max(margin, by + pad_y)
+            tx2 = min(iw - margin, bx + bw - pad_x)
+            ty2 = min(ih - margin, by + bh - pad_y)
+            if tx2 - tx1 < 18 or ty2 - ty1 < 18:
+                tx1, ty1 = max(margin, bx + 4), max(margin, by + 4)
+                tx2, ty2 = min(iw - margin, bx + bw - 4), min(ih - margin, by + bh - 4)
+        else:
+            tx1 = max(margin, min(iw - margin - 20, rx1))
+            ty1 = max(margin, min(ih - margin - 20, ry1))
+            tx2 = min(iw - margin, max(tx1 + 20, rx2))
+            ty2 = min(ih - margin, max(ty1 + 20, ry2))
+
+        box_w = max(16, tx2 - tx1)
+        box_h = max(16, ty2 - ty1)
+
+        # Fit font size so wrapped text never exceeds (box_w, box_h)
+        max_fs = max(12, min(40, int(min(box_w, box_h) * 0.34))) + font_size_offset
+        max_fs = max(10, min(52, max_fs))
+
+        chosen_font = None
+        chosen_lines: List[str] = [text]
+        chosen_line_h = 14
+        for fs in range(max_fs, 8, -1):
+            try:
+                f = ImageFont.truetype(str(font_path), fs) if font_path.exists() else ImageFont.load_default()
+            except Exception:
+                f = ImageFont.load_default()
+            lines = _wrap_text_to_width(draw, text, f, box_w)
+            if not lines:
+                continue
+            line_h = int(fs * 1.22)
+            total_h = line_h * len(lines)
+            max_line_w = max((draw.textbbox((0, 0), ln, font=f, stroke_width=2)[2] - draw.textbbox((0, 0), ln, font=f, stroke_width=2)[0]) for ln in lines)
+            if total_h <= box_h and max_line_w <= box_w:
+                chosen_font = f
+                chosen_lines = lines
+                chosen_line_h = line_h
+                break
+
+        if chosen_font is None:
+            try:
+                chosen_font = ImageFont.truetype(str(font_path), 9) if font_path.exists() else ImageFont.load_default()
+            except Exception:
+                chosen_font = ImageFont.load_default()
+            chosen_lines = _wrap_text_to_width(draw, text, chosen_font, box_w) or [text]
+            chosen_line_h = 11
+
+        fg = (int(getattr(reg, "fg_r", 0)), int(getattr(reg, "fg_g", 0)), int(getattr(reg, "fg_b", 0)))
+        is_light_fg = (fg[0] + fg[1] + fg[2]) / 3.0 > 128
+        fill_color = (255, 255, 255) if is_light_fg else (15, 15, 15)
+        stroke_color = (10, 10, 10) if is_light_fg else (255, 255, 255)
+
+        total_h = chosen_line_h * len(chosen_lines)
+        cur_y = ty1 + max(0, (box_h - total_h) // 2)
+        for ln in chosen_lines:
+            if cur_y + chosen_line_h > ty2 + 2:
+                break
+            lb = draw.textbbox((0, 0), ln, font=chosen_font, stroke_width=2)
+            lw = lb[2] - lb[0]
+            cur_x = tx1 + max(0, (box_w - lw) // 2)
+            draw.text((cur_x, cur_y), ln, font=chosen_font, fill=fill_color, stroke_width=2, stroke_fill=stroke_color)
+            cur_y += chosen_line_h
+
+    return out
+
+
 def _preserve_dark_bubbles(ctx: Any) -> None:
     if not ctx.text_regions or ctx.img_rgb is None or ctx.img_inpainted is None:
         return
@@ -499,11 +622,27 @@ def _analyze_sync(
                         glossary=glossary,
                     )
                 if auto_typeset and inpainter_name != "none":
-                    rendered = loop.run_until_complete(engine._run_text_rendering(cfg, ctx))
-                    ctx.result = Image.fromarray(rendered) if not isinstance(rendered, Image.Image) else rendered
+                    inp_base = (
+                        Image.fromarray(ctx.img_inpainted)
+                        if ctx.img_inpainted is not None and not isinstance(ctx.img_inpainted, Image.Image)
+                        else (ctx.img_inpainted if ctx.img_inpainted is not None else img)
+                    )
+                    rtdetr_bubbles = []
+                    if is_rtdetr_available():
+                        try:
+                            dets = detect_rtdetr_v2(img, threshold=0.28, reading_order="manga")
+                            rtdetr_bubbles = [
+                                d for d in dets
+                                if "bubble" in d.get("label", "").lower() and "text" not in d.get("label", "").lower()
+                            ]
+                        except Exception:
+                            rtdetr_bubbles = []
+                    font_p = FONTS_DIR / font_name if font_name else (FONTS_DIR / "anime_ace_3.ttf")
+                    ctx.result = _render_fitted_text(inp_base, ctx.text_regions, rtdetr_bubbles, font_p, 0)
             return ctx, cfg
         finally:
             loop.close()
+            _free_memory()
 
 
 def _typeset_sync(
@@ -1093,6 +1232,7 @@ async def analyze_page(
                 "y": by1,
                 "w": max(1, bx2 - bx1),
                 "h": max(1, by2 - by1),
+                "bubble": getattr(reg, "_bubble_box", None),
                 "original": reg.text or "",
                 "translation": reg.translation or "",
             }
@@ -1100,12 +1240,12 @@ async def analyze_page(
 
     if auto_typeset:
         del ctx
-        gc.collect()
+        _free_memory()
     else:
-        if len(_pages_store) >= 5:
+        if len(_pages_store) >= 3:
             oldest_key = next(iter(_pages_store))
             _pages_store.pop(oldest_key, None)
-            gc.collect()
+            _free_memory()
         _pages_store[page_id] = {
             "page_id": page_id,
             "filename": file.filename,
