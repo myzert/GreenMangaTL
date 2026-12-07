@@ -53,7 +53,7 @@
       "name": "Admin Password",
       "description": "Password for /api/v1/auth/login (change this!).",
       "env_variable": "GM_PASSWORD",
-      "default_value": "greenmangatl123",
+      "default_value": "admin",
       "user_viewable": true,
       "user_editable": true,
       "rules": "required|string|min:4|max:128",

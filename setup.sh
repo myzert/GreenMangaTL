@@ -77,10 +77,10 @@ fi
 # 4. Generate .env
 echo "[4/5] Configuring web_api/.env..."
 if [[ "$NON_INTERACTIVE" -eq 0 && -z "$GM_PASSWORD" ]]; then
-  read -r -p "Enter API Admin Password [default: greenmangatl]: " INPUT_PW || true
-  GM_PASSWORD="${INPUT_PW:-greenmangatl}"
+  read -r -p "Enter API Admin Password [default: admin]: " INPUT_PW || true
+  GM_PASSWORD="${INPUT_PW:-admin}"
 elif [[ -z "$GM_PASSWORD" ]]; then
-  GM_PASSWORD="greenmangatl"
+  GM_PASSWORD="admin"
 fi
 
 API_KEY_GEN="gmtl_$(openssl rand -hex 16 2>/dev/null || "$PY" -c 'import secrets; print(secrets.token_hex(16))')"

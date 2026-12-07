@@ -59,7 +59,14 @@ from manga_translator.config import (  # noqa: E402
 )
 from manga_translator.translators import TranslatorChain, dispatch as mit_dispatch  # noqa: E402
 from manga_translator.utils import TextBlock  # noqa: E402
-from cv_detector import detect_rtdetr_v2, is_rtdetr_available, sort_reading_order  # noqa: E402
+from cv_detector import (  # noqa: E402
+    build_structured_cv_output,
+    detect_language,
+    detect_rtdetr_v2,
+    is_rtdetr_available,
+    normalize_bbox,
+    sort_reading_order,
+)
 from google_tl import translate_google_batch, translate_google_sync  # noqa: E402
 from llm_fix import apply_translator_overrides  # noqa: E402
 from postprocess import postprocess_manga_text  # noqa: E402
@@ -73,7 +80,7 @@ APP_VERSION = "3.0.0"
 
 AUTH_ENABLED = os.environ.get("GM_AUTH_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
 AUTH_USERNAME = os.environ.get("GM_USERNAME") or os.environ.get("TL_USERNAME", "admin")
-AUTH_PASSWORD = os.environ.get("GM_PASSWORD") or os.environ.get("TL_PASSWORD", "greenmangatl")
+AUTH_PASSWORD = os.environ.get("GM_PASSWORD") or os.environ.get("TL_PASSWORD", "admin")
 API_KEY_SECRET = os.environ.get("GM_API_KEY") or os.environ.get("TL_API_KEY", "gmtl_live_change_me")
 SESSION_SECRET = os.environ.get("GM_SESSION_SECRET") or os.environ.get("TL_SESSION_SECRET") or secrets.token_hex(32)
 DISCORD_STATUS_WEBHOOK = os.environ.get("DISCORD_STATUS_WEBHOOK", "")
@@ -273,7 +280,8 @@ def _build_config(
     inpainter_name: str,
     fast_mode: bool,
 ) -> Config:
-    det_enum = _parse_enum(Detector, detector_name, Detector.default)
+    mit_detector = "ctd" if detector_name == "rtdetr_v2" else detector_name
+    det_enum = _parse_enum(Detector, mit_detector, Detector.default)
     ocr_enum = _parse_enum(Ocr, ocr_name, Ocr.ocr48px)
     inp_enum = _parse_enum(Inpainter, inpainter_name, Inpainter.lama_large)
     tl_enum = _parse_enum(Translator, translator_name, Translator.none)
@@ -281,7 +289,7 @@ def _build_config(
     return Config(
         translator=TranslatorConfig(translator=tl_enum, target_lang=target_lang),
         detector=DetectorConfig(detector=det_enum, detection_size=1280 if fast_mode else 2048),
-        ocr=OcrConfig(ocr=ocr_enum, min_text_length=2, prob=0.35, ignore_bubble=5),
+        ocr=OcrConfig(ocr=ocr_enum, min_text_length=1, prob=0.22, ignore_bubble=0),
         inpainter=InpainterConfig(inpainter=inp_enum, inpainting_size=1024 if fast_mode else 2048),
         render=RenderConfig(
             renderer=Renderer.manga2Eng,
@@ -318,6 +326,7 @@ def _detect_only_sync(img: Image.Image, detector_name: str, threshold: float, re
                         "y": y1,
                         "w": max(1, x2 - x1),
                         "h": max(1, y2 - y1),
+                        "normalized_bbox": normalize_bbox(x1, y1, max(1, x2 - x1), max(1, y2 - y1), img.width, img.height),
                         "confidence": round(float(getattr(reg, "prob", 1.0)), 4),
                         "polygon": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
                         "reading_order": 0,
@@ -576,19 +585,67 @@ async def ocr_only(
     for idx, reg in enumerate(ctx.text_regions or []):
         xyxy = [int(v) for v in (reg.xyxy.tolist() if hasattr(reg.xyxy, "tolist") else reg.xyxy)]
         bx1, by1, bx2, by2 = xyxy
+        bw, bh = max(1, bx2 - bx1), max(1, by2 - by1)
+        txt = reg.text or ""
         boxes.append(
             {
                 "id": f"B{idx + 1}",
                 "x": bx1,
                 "y": by1,
-                "w": max(1, bx2 - bx1),
-                "h": max(1, by2 - by1),
-                "text": reg.text or "",
+                "w": bw,
+                "h": bh,
+                "normalized_bbox": normalize_bbox(bx1, by1, bw, bh, img.width, img.height),
+                "language": detect_language(txt),
+                "confidence": round(float(getattr(reg, "prob", 1.0)), 4),
+                "text": txt,
             }
         )
     del ctx
     gc.collect()
     return {"width": img.width, "height": img.height, "total_boxes": len(boxes), "boxes": boxes}
+
+
+@app.post("/api/v1/cv/extract", tags=["Computer Vision"])
+async def cv_extract_structured(
+    file: UploadFile = File(...),
+    bubble_detector: str = Form("rtdetr_v2"),
+    text_detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    threshold: float = Form(0.30),
+    reading_order: str = Form("manga"),
+    fast_mode: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Modular CV + OCR Engine (No Translation): Panels, Bubble Polygons, Text Regions, Normalized Coords, Language & Evaluation."""
+    raw_bytes = await file.read()
+    from io import BytesIO
+    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+
+    # 1. Bubble & Region Detection (RT-DETR-v2 with polygon + black occlusion filter)
+    raw_dets, _ = await asyncio.to_thread(_detect_only_sync, img, bubble_detector, threshold, reading_order, fast_mode)
+
+    # 2. OCR Extraction (Multilingual, small-text friendly)
+    ctx, _ = await asyncio.to_thread(
+        _analyze_sync, img, "none", "ENG", "anime_ace_3.ttf", {}, "", "", "", text_detector, ocr, "none", False, fast_mode
+    )
+    ocr_regions = []
+    for reg in ctx.text_regions or []:
+        xyxy = [int(v) for v in (reg.xyxy.tolist() if hasattr(reg.xyxy, "tolist") else reg.xyxy)]
+        x1, y1, x2, y2 = xyxy
+        ocr_regions.append(
+            {
+                "x": x1,
+                "y": y1,
+                "w": max(1, x2 - x1),
+                "h": max(1, y2 - y1),
+                "text": reg.text or "",
+                "confidence": float(getattr(reg, "prob", 0.9)),
+            }
+        )
+    del ctx
+    gc.collect()
+
+    return await asyncio.to_thread(build_structured_cv_output, img, raw_dets, ocr_regions, reading_order)
 
 
 @app.post("/api/v1/translate/text", tags=["Translation"])

@@ -6,13 +6,16 @@
   <title>GreenMangaTL — API Test Playground</title>
   <style>
     :root {
-      --bg: #0b110e;
-      --card: #121c17;
-      --border: #21362a;
+      --bg: #080d0a;
+      --card: #101914;
+      --card2: #0c130f;
+      --border: #1e3326;
       --green: #22c55e;
       --green-dim: #16a34a;
+      --cyan: #06b6d4;
+      --amber: #f59e0b;
       --text: #e6f4ea;
-      --muted: #94a89b;
+      --muted: #8fa697;
       --danger: #ef4444;
     }
     * { box-sizing: border-box; }
@@ -26,23 +29,20 @@
     }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; }
     .badge {
-      background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid var(--green-dim);
-      padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+      background: rgba(34,197,94,0.14); color: var(--green); border: 1px solid var(--green-dim);
+      padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 600;
     }
-    .nav-links { display: flex; gap: 12px; align-items: center; font-size: 0.88rem; }
+    .nav-links { display: flex; gap: 14px; align-items: center; font-size: 0.88rem; }
     .nav-links a { color: var(--muted); text-decoration: none; }
     .nav-links a:hover { color: var(--green); }
-    main { max-width: 1280px; margin: 20px auto; padding: 0 16px; display: grid; gap: 16px; }
+    main { max-width: 1320px; margin: 20px auto; padding: 0 16px; display: grid; gap: 16px; }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
     }
-    .auth-bar {
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: end;
-    }
-    .field { display: flex; flex-direction: column; gap: 4px; min-width: 150px; flex: 1; }
-    label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; flex: 1; }
+    label { font-size: 0.76rem; color: var(--muted); font-weight: 600; }
     input, select, textarea {
-      background: #080d0a; color: var(--text); border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 8px 10px; font-size: 0.9rem; outline: none;
     }
     input:focus, select:focus, textarea:focus { border-color: var(--green); }
@@ -58,75 +58,99 @@
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
     .tab-btn {
-      background: #080d0a; color: var(--muted); border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
       padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer;
     }
     .tab-btn.active {
-      background: rgba(34,197,94,0.15); color: var(--green); border-color: var(--green);
+      background: rgba(34,197,94,0.16); color: var(--green); border-color: var(--green);
     }
-    .grid-2 { display: grid; grid-template-columns: 360px 1fr; gap: 16px; }
-    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
-    .controls { display: grid; gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: 370px 1fr; gap: 16px; }
+    @media (max-width: 920px) { .grid-2 { grid-template-columns: 1fr; } }
+    .controls { display: grid; gap: 10px; align-content: start; }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .outputs { display: grid; gap: 16px; }
     .img-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
     .img-box {
-      background: #080d0a; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 10px;
       display: flex; flex-direction: column; gap: 8px;
     }
     .img-box-head {
       display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; color: var(--muted);
     }
     .img-box img, .img-box canvas {
-      width: 100%; max-height: 520px; object-fit: contain; border-radius: 6px; background: #040705;
+      width: 100%; max-height: 540px; object-fit: contain; border-radius: 6px; background: #040705;
     }
     pre {
-      margin: 0; background: #080d0a; border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; font-size: 0.8rem; max-height: 360px; overflow: auto; color: #bbf7d0;
+      margin: 0; background: var(--card2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; font-size: 0.8rem; max-height: 380px; overflow: auto; color: #bbf7d0;
     }
-    .status { font-size: 0.85rem; color: var(--muted); }
+    .status { font-size: 0.84rem; color: var(--muted); }
     .status.ok { color: var(--green); }
     .status.err { color: var(--danger); }
     .hidden { display: none !important; }
+    .legend { display: flex; gap: 12px; font-size: 0.76rem; color: var(--muted); }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+    /* Login Overlay */
+    .login-overlay {
+      position: fixed; inset: 0; background: rgba(4, 8, 6, 0.92); backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    }
+    .login-card {
+      width: 100%; max-width: 390px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 24px; display: grid; gap: 14px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    }
+    .login-card h2 { margin: 0; font-size: 1.3rem; color: var(--green); }
+    .login-card p { margin: 0; font-size: 0.85rem; color: var(--muted); }
   </style>
 </head>
 <body>
+  <!-- Clean Password Login Gate -->
+  <div id="loginOverlay" class="login-overlay">
+    <div class="login-card">
+      <div>
+        <h2>GreenMangaTL Login</h2>
+        <p>Sign in with your API credentials (default: <code>admin</code> / <code>admin</code>).</p>
+      </div>
+      <div class="field">
+        <label>Username</label>
+        <input id="loginUser" value="admin" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input id="loginPass" type="password" value="admin" autocomplete="current-password" onkeydown="if(event.key==='Enter') doLogin()" />
+      </div>
+      <button onclick="doLogin()">Sign In</button>
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:grid;gap:8px;">
+        <div class="field">
+          <label>Or use X-API-Key directly</label>
+          <input id="loginApiKey" placeholder="gmtl_..." />
+        </div>
+        <button class="secondary" onclick="useApiKey()">Continue with API Key</button>
+      </div>
+      <span id="loginStatus" class="status"></span>
+    </div>
+  </div>
+
   <header>
     <div class="brand">
       <span>GreenMangaTL</span>
-      <span class="badge">API Test Playground</span>
-      <span class="badge">GPL-v3</span>
+      <span class="badge">v3.0 GPL-v3</span>
+      <span id="userBadge" class="badge">Guest</span>
     </div>
     <div class="nav-links">
       <a href="/docs" target="_blank">Swagger /docs</a>
       <a href="/redoc" target="_blank">ReDoc</a>
       <a href="/openapi.json" target="_blank">OpenAPI JSON</a>
       <a href="https://discord.gg/2Kt2FFbpMg" target="_blank">Discord</a>
+      <button class="secondary" style="padding:5px 10px;font-size:0.78rem;" onclick="logout()">Logout</button>
     </div>
   </header>
 
   <main>
-    <section class="card">
-      <div class="auth-bar">
-        <div class="field">
-          <label>Username</label>
-          <input id="authUser" value="admin" />
-        </div>
-        <div class="field">
-          <label>Password</label>
-          <input id="authPass" type="password" value="greenmangatl" />
-        </div>
-        <button id="loginBtn" onclick="doLogin()">Login (Bearer)</button>
-        <div class="field">
-          <label>Or X-API-Key</label>
-          <input id="apiKeyInput" placeholder="gmtl_..." />
-        </div>
-        <span id="authStatus" class="status">Not authenticated</span>
-      </div>
-    </section>
-
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('analyze', this)">Full Translate (2 Images + JSON)</button>
+      <button class="tab-btn" onclick="switchTab('cv', this)">CV + OCR Structured</button>
       <button class="tab-btn" onclick="switchTab('clean', this)">Clean / Remove Text Only</button>
       <button class="tab-btn" onclick="switchTab('detect', this)">CV Detect Only</button>
       <button class="tab-btn" onclick="switchTab('ocr', this)">OCR Only</button>
@@ -149,8 +173,8 @@
           <div class="field">
             <label>Detector</label>
             <select id="detector">
+              <option value="rtdetr_v2">rtdetr_v2 (Bubble Polygons)</option>
               <option value="default">default (DBNet)</option>
-              <option value="rtdetr_v2">rtdetr_v2 (Comic Bubble+Text)</option>
               <option value="ctd">ctd (Comic Text Detector)</option>
               <option value="dbconvnext">dbconvnext</option>
               <option value="craft">craft</option>
@@ -160,10 +184,10 @@
           <div class="field" id="ocrWrap">
             <label>OCR Model</label>
             <select id="ocr">
-              <option value="48px">48px</option>
+              <option value="48px">48px (Best Multilingual)</option>
               <option value="48px_ctc">48px_ctc</option>
-              <option value="mocr">mocr</option>
-              <option value="32px">32px</option>
+              <option value="mocr">mocr (Manga OCR)</option>
+              <option value="32px">32px (Fast)</option>
             </select>
           </div>
         </div>
@@ -230,14 +254,15 @@
           <div class="field">
             <label>Fast Mode</label>
             <select id="fastMode">
-              <option value="true">true (Faster)</option>
-              <option value="false">false (High Res)</option>
+              <option value="true">true (Faster 1280px)</option>
+              <option value="false">false (High Res 2048px)</option>
             </select>
           </div>
           <div class="field" id="orderWrap">
             <label>Reading Order</label>
             <select id="readingOrder">
               <option value="manga">manga (R-to-L)</option>
+              <option value="ltr">ltr (L-to-R)</option>
               <option value="webtoon">webtoon (Top-Down)</option>
             </select>
           </div>
@@ -251,8 +276,13 @@
         <div id="imagesPanel" class="img-grid">
           <div class="img-box" id="boxTranslated">
             <div class="img-box-head">
-              <strong>1. Translated Image (Rendered)</strong>
+              <strong id="primaryLabel">1. Translated Image (Rendered)</strong>
               <a id="dlRendered" href="#" download="translated.png" class="hidden" style="color:var(--green)">Download PNG</a>
+            </div>
+            <div id="cvLegend" class="legend hidden">
+              <span><i class="dot" style="background:var(--cyan)"></i>Bubble Polygon</span>
+              <span><i class="dot" style="background:var(--green)"></i>Dialogue</span>
+              <span><i class="dot" style="background:var(--amber)"></i>SFX / Narration</span>
             </div>
             <img id="imgRendered" alt="Translated output will appear here" />
             <canvas id="detectCanvas" class="hidden"></canvas>
@@ -269,7 +299,10 @@
         <div class="card">
           <div class="img-box-head" style="margin-bottom:8px;">
             <strong>JSON Output</strong>
-            <button class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="copyJson()">Copy JSON</button>
+            <div style="display:flex;gap:8px;">
+              <button class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="downloadJson()">Download JSON</button>
+              <button class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="copyJson()">Copy JSON</button>
+            </div>
           </div>
           <pre id="jsonOut">{}</pre>
         </div>
@@ -279,38 +312,72 @@
 
   <script>
     let currentTab = "analyze";
-    let bearerToken = "";
+    let bearerToken = localStorage.getItem("gmtl_token") || "";
+    let staticApiKey = localStorage.getItem("gmtl_apikey") || "";
+
+    async function checkExistingAuth() {
+      if (!bearerToken && !staticApiKey) return;
+      try {
+        const res = await fetch("/api/v1/auth/me", { headers: getHeaders() });
+        if (res.ok) {
+          const d = await res.json();
+          document.getElementById("userBadge").textContent = d.user || "Authenticated";
+          document.getElementById("loginOverlay").classList.add("hidden");
+        }
+      } catch {}
+    }
 
     function getHeaders() {
       const h = {};
-      const key = document.getElementById("apiKeyInput").value.trim();
-      if (key) h["X-API-Key"] = key;
+      if (staticApiKey) h["X-API-Key"] = staticApiKey;
       else if (bearerToken) h["Authorization"] = "Bearer " + bearerToken;
       return h;
     }
 
     async function doLogin() {
-      const status = document.getElementById("authStatus");
-      status.textContent = "Logging in...";
+      const status = document.getElementById("loginStatus");
+      status.textContent = "Signing in...";
       status.className = "status";
       try {
         const res = await fetch("/api/v1/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            username: document.getElementById("authUser").value.trim(),
-            password: document.getElementById("authPass").value,
+            username: document.getElementById("loginUser").value.trim(),
+            password: document.getElementById("loginPass").value,
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Login failed");
+        if (!res.ok) throw new Error(data.detail || "Invalid credentials");
         bearerToken = data.token;
-        status.textContent = "Authenticated as " + data.username;
-        status.className = "status ok";
+        staticApiKey = "";
+        localStorage.setItem("gmtl_token", bearerToken);
+        localStorage.removeItem("gmtl_apikey");
+        document.getElementById("userBadge").textContent = data.username || "admin";
+        document.getElementById("loginOverlay").classList.add("hidden");
       } catch (e) {
         status.textContent = e.message;
         status.className = "status err";
       }
+    }
+
+    function useApiKey() {
+      const k = document.getElementById("loginApiKey").value.trim();
+      if (!k) return;
+      staticApiKey = k;
+      bearerToken = "";
+      localStorage.setItem("gmtl_apikey", k);
+      localStorage.removeItem("gmtl_token");
+      document.getElementById("userBadge").textContent = "API-Key";
+      document.getElementById("loginOverlay").classList.add("hidden");
+    }
+
+    function logout() {
+      bearerToken = "";
+      staticApiKey = "";
+      localStorage.removeItem("gmtl_token");
+      localStorage.removeItem("gmtl_apikey");
+      document.getElementById("loginOverlay").classList.remove("hidden");
     }
 
     function switchTab(tab, btn) {
@@ -321,27 +388,27 @@
       const isText = tab === "text";
       const isAnalyze = tab === "analyze";
       const isClean = tab === "clean";
+      const isCv = tab === "cv";
       const isDetect = tab === "detect";
       const isOcr = tab === "ocr";
+      const isCanvasMode = isDetect || isOcr || isCv;
 
       document.getElementById("fileField").classList.toggle("hidden", isText);
       document.getElementById("textField").classList.toggle("hidden", !isText);
       document.getElementById("cvOptions").classList.toggle("hidden", isText);
       document.getElementById("ocrWrap").classList.toggle("hidden", isDetect);
-      document.getElementById("tlOptions").classList.toggle("hidden", isDetect || isOcr || isClean);
+      document.getElementById("tlOptions").classList.toggle("hidden", isCanvasMode || isClean);
       document.getElementById("renderOptions").classList.toggle("hidden", !isAnalyze);
       document.getElementById("imagesPanel").classList.toggle("hidden", isText);
-      document.getElementById("boxClean").classList.toggle("hidden", isDetect || isOcr);
-      document.getElementById("imgRendered").classList.toggle("hidden", isDetect || isOcr || isClean);
-      document.getElementById("detectCanvas").classList.toggle("hidden", !(isDetect || isOcr));
-      if (isClean) {
-        document.getElementById("boxTranslated").classList.add("hidden");
-      } else {
-        document.getElementById("boxTranslated").classList.remove("hidden");
-      }
+      document.getElementById("boxClean").classList.toggle("hidden", isCanvasMode);
+      document.getElementById("imgRendered").classList.toggle("hidden", isCanvasMode || isClean);
+      document.getElementById("detectCanvas").classList.toggle("hidden", !isCanvasMode);
+      document.getElementById("cvLegend").classList.toggle("hidden", !isCv);
+      document.getElementById("primaryLabel").textContent = isCv ? "CV Polygons & OCR Overlay" : (isCanvasMode ? "Detection Overlay" : "1. Translated Image (Rendered)");
+      document.getElementById("boxTranslated").classList.toggle("hidden", isClean);
     }
 
-    function drawBoxesOnCanvas(file, boxes) {
+    function drawStructuredOverlay(file, data) {
       const canvas = document.getElementById("detectCanvas");
       const ctx = canvas.getContext("2d");
       const img = new Image();
@@ -349,16 +416,35 @@
         canvas.width = img.width;
         canvas.height = img.height;
         ctx.drawImage(img, 0, 0);
-        ctx.lineWidth = Math.max(2, Math.round(img.width / 350));
-        ctx.font = "bold " + Math.max(14, Math.round(img.width / 55)) + "px sans-serif";
-        for (const b of boxes || []) {
-          ctx.strokeStyle = "#22c55e";
-          ctx.strokeRect(b.x, b.y, b.w, b.h);
-          const tag = b.id + (b.label ? " " + b.label : "");
-          ctx.fillStyle = "rgba(22,163,74,0.85)";
-          ctx.fillRect(b.x, Math.max(0, b.y - 22), ctx.measureText(tag).width + 10, 22);
-          ctx.fillStyle = "#ffffff";
-          ctx.fillText(tag, b.x + 5, Math.max(16, b.y - 6));
+        const lw = Math.max(2, Math.round(img.width / 350));
+        ctx.lineWidth = lw;
+        ctx.font = "bold " + Math.max(13, Math.round(img.width / 60)) + "px sans-serif";
+
+        // Draw bubble polygons (if /cv/extract)
+        for (const b of data.bubbles || []) {
+          if (b.polygon && b.polygon.length >= 3) {
+            ctx.strokeStyle = "#06b6d4";
+            ctx.beginPath();
+            ctx.moveTo(b.polygon[0][0], b.polygon[0][1]);
+            for (let i = 1; i < b.polygon.length; i++) ctx.lineTo(b.polygon[i][0], b.polygon[i][1]);
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+
+        // Draw text_regions or boxes
+        const regions = data.text_regions || data.boxes || [];
+        for (const r of regions) {
+          const bb = r.bbox || { x: r.x, y: r.y, width: r.w, height: r.h };
+          const isSfx = r.type === "sfx" || r.type === "narration";
+          const color = isSfx ? "#f59e0b" : "#22c55e";
+          ctx.strokeStyle = color;
+          ctx.strokeRect(bb.x, bb.y, bb.width, bb.height);
+          const tag = `#${r.reading_order || r.id}` + (r.language ? ` [${r.language}]` : "");
+          ctx.fillStyle = color;
+          ctx.fillRect(bb.x, Math.max(0, bb.y - 20), ctx.measureText(tag).width + 10, 20);
+          ctx.fillStyle = "#040705";
+          ctx.fillText(tag, bb.x + 5, Math.max(15, bb.y - 5));
         }
       };
       img.src = URL.createObjectURL(file);
@@ -395,22 +481,31 @@
           if (!file) throw new Error("Please select a manga image first.");
           const fd = new FormData();
           fd.append("file", file);
-          fd.append("detector", document.getElementById("detector").value);
           fd.append("fast_mode", document.getElementById("fastMode").value);
 
           let endpoint = "/api/v1/pages/analyze";
-          if (currentTab === "detect") {
+          if (currentTab === "cv") {
+            endpoint = "/api/v1/cv/extract";
+            fd.append("bubble_detector", document.getElementById("detector").value);
+            fd.append("text_detector", "default");
+            fd.append("ocr", document.getElementById("ocr").value);
+            fd.append("reading_order", document.getElementById("readingOrder").value);
+          } else if (currentTab === "detect") {
             endpoint = "/api/v1/detect";
+            fd.append("detector", document.getElementById("detector").value);
             fd.append("reading_order", document.getElementById("readingOrder").value);
           } else if (currentTab === "ocr") {
             endpoint = "/api/v1/ocr";
+            fd.append("detector", document.getElementById("detector").value);
             fd.append("ocr", document.getElementById("ocr").value);
           } else if (currentTab === "clean") {
             endpoint = "/api/v1/pages/clean";
+            fd.append("detector", document.getElementById("detector").value);
             fd.append("ocr", document.getElementById("ocr").value);
             fd.append("inpainter", document.getElementById("inpainter").value);
             fd.append("output", "json");
           } else {
+            fd.append("detector", document.getElementById("detector").value);
             fd.append("ocr", document.getElementById("ocr").value);
             fd.append("inpainter", document.getElementById("inpainter").value);
             fd.append("translator", document.getElementById("translator").value);
@@ -426,8 +521,8 @@
           if (!res.ok) throw new Error(data.detail || "Request failed");
           jsonOut.textContent = JSON.stringify(data, null, 2);
 
-          if (currentTab === "detect" || currentTab === "ocr") {
-            drawBoxesOnCanvas(file, data.boxes);
+          if (currentTab === "detect" || currentTab === "ocr" || currentTab === "cv") {
+            drawStructuredOverlay(file, data);
           } else {
             const bust = "?t=" + Date.now();
             if (data.inpainted_url) {
@@ -457,6 +552,17 @@
     function copyJson() {
       navigator.clipboard.writeText(document.getElementById("jsonOut").textContent || "{}");
     }
+
+    function downloadJson() {
+      const blob = new Blob([document.getElementById("jsonOut").textContent || "{}"], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "greenmangatl_output.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    checkExistingAuth();
   </script>
 </body>
 </html>

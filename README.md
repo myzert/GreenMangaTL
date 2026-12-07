@@ -87,9 +87,19 @@ docker compose up -d --build
 ```bash
 curl -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"greenmangatl"}'
+  -d '{"username":"admin","password":"admin"}'
 ```
 Or pass `-H "X-API-Key: <GM_API_KEY>"` on any protected endpoint.
+
+### Structured CV + OCR Extraction (No Translation, Polygons + Normalized Coords)
+```bash
+curl -X POST http://localhost:8080/api/v1/cv/extract \
+  -H "X-API-Key: gmtl_live_change_me" \
+  -F "file=@page.jpg" \
+  -F "bubble_detector=rtdetr_v2" \
+  -F "ocr=48px" \
+  -F "reading_order=manga"
+```
 
 ### Full Pipeline: 2 Output Images (Translated + Clean No-Text) + JSON
 ```bash
