@@ -21,7 +21,16 @@ RTDETR_MODEL_ID = os.environ.get("GM_RTDETR_MODEL", "ogkalu/comic-text-and-bubbl
 _rtdetr_lock = threading.Lock()
 _rtdetr_processor = None
 _rtdetr_model = None
-_rtdetr_device = "cuda" if (os.environ.get("MIT_USE_GPU", "0") == "1" and torch.cuda.is_available()) else "cpu"
+def get_compute_device() -> str:
+    pref = os.environ.get("MIT_USE_GPU", "auto").strip().lower()
+    if pref in {"0", "false", "cpu"}:
+        return "cpu"
+    if pref in {"1", "true", "cuda", "gpu"}:
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+_rtdetr_device = get_compute_device()
 
 _ID_WORDS = {
     "yang", "dan", "di", "ke", "dari", "ini", "itu", "aku", "kamu", "kau", "dia",
@@ -52,6 +61,60 @@ def _load_rtdetr():
     _rtdetr_model.to(_rtdetr_device)
     _rtdetr_model.eval()
     return _rtdetr_processor, _rtdetr_model
+
+
+def detect_orientation(w: int, h: int, text: str = "") -> str:
+    if h > w * 1.25:
+        return "vertical"
+    return "horizontal"
+
+
+def generate_text_masks(
+    img_w: int,
+    img_h: int,
+    text_regions: List[Dict[str, Any]],
+    masks_dir: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Generate polygon mask metadata and optional binary PNG masks aligned to original image."""
+    from pathlib import Path
+    masks: List[Dict[str, Any]] = []
+    out_dir = Path(masks_dir) if masks_dir else None
+    if out_dir:
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    full_mask = np.zeros((img_h, img_w), dtype=np.uint8) if out_dir else None
+
+    for reg in text_regions:
+        mid = reg.get("mask_id") or f"mask_{reg['id']}"
+        poly = reg.get("polygon") or []
+        if not poly and "bbox" in reg:
+            bb = reg["bbox"]
+            x1, y1 = bb["x"], bb["y"]
+            x2, y2 = x1 + bb["width"], y1 + bb["height"]
+            poly = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+
+        if out_dir and poly:
+            pts = np.array(poly, dtype=np.int32)
+            cv2.fillPoly(full_mask, [pts], 255)
+            single_mask = np.zeros((img_h, img_w), dtype=np.uint8)
+            cv2.fillPoly(single_mask, [pts], 255)
+            Image.fromarray(single_mask, mode="L").save(out_dir / f"{mid}.png")
+
+        masks.append(
+            {
+                "id": mid,
+                "text_region_id": reg["id"],
+                "type": "polygon",
+                "points": poly,
+                "png_url": f"/api/v1/masks/{mid}.png" if out_dir else None,
+            }
+        )
+
+    if out_dir and full_mask is not None:
+        combined_id = f"combined_{os.path.basename(str(out_dir))}"
+        Image.fromarray(full_mask, mode="L").save(out_dir.parent / f"{combined_id}.png")
+
+    return masks
 
 
 def normalize_bbox(x: int, y: int, w: int, h: int, img_w: int, img_h: int) -> Dict[str, float]:
@@ -291,17 +354,22 @@ def build_structured_cv_output(
         matched_bubble_id: Optional[str] = None
         best_score = 0.0
 
+        scored_bubbles = []
         for b in bubbles:
             bb = b["bbox"]
             b_tuple = (bb["x"], bb["y"], bb["width"], bb["height"])
             r_tuple = (rx, ry, rw, rh)
-            if _center_inside(r_tuple, b_tuple):
-                score = 1.0 + _iou(r_tuple, b_tuple)
-            else:
-                score = _iou(r_tuple, b_tuple)
-            if score > best_score and score >= 0.15:
-                best_score = score
-                matched_bubble_id = b["id"]
+            score = (1.0 + _iou(r_tuple, b_tuple)) if _center_inside(r_tuple, b_tuple) else _iou(r_tuple, b_tuple)
+            if score >= 0.15:
+                scored_bubbles.append((score, b["id"]))
+
+        scored_bubbles.sort(key=lambda item: item[0], reverse=True)
+        matched_bubble_id = scored_bubbles[0][1] if scored_bubbles else None
+        mapping_status = "unassigned"
+        if len(scored_bubbles) >= 2 and (scored_bubbles[0][0] - scored_bubbles[1][0]) < 0.15:
+            mapping_status = "ambiguous"
+        elif matched_bubble_id:
+            mapping_status = "matched"
 
         if matched_bubble_id:
             for b in bubbles:
@@ -312,18 +380,24 @@ def build_structured_cv_output(
         text_val = reg.get("text", "")
         lang = detect_language(text_val)
         region_type = "dialogue" if matched_bubble_id else ("sfx" if len(text_val) <= 12 else "narration")
+        mask_id = f"mask_{tid}"
+        poly = [[rx, ry], [rx + rw, ry], [rx + rw, ry + rh], [rx, ry + rh]]
 
         text_regions.append(
             {
                 "id": tid,
                 "bubble_id": matched_bubble_id,
+                "mapping_status": mapping_status,
                 "text": text_val,
                 "language": lang,
+                "orientation": detect_orientation(rw, rh, text_val),
                 "bbox": {"x": rx, "y": ry, "width": rw, "height": rh},
                 "normalized_bbox": normalize_bbox(rx, ry, rw, rh, iw, ih),
+                "polygon": poly,
                 "confidence": round(float(reg.get("confidence", 0.0)), 4),
                 "type": region_type,
                 "reading_order": idx,
+                "mask_id": mask_id,
             }
         )
 

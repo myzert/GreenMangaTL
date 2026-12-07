@@ -59,10 +59,13 @@ from manga_translator.config import (  # noqa: E402
 )
 from manga_translator.translators import TranslatorChain, dispatch as mit_dispatch  # noqa: E402
 from manga_translator.utils import TextBlock  # noqa: E402
+from batch_manager import cancel_batch, create_batch, extract_images_from_uploads, get_batch, run_batch_job  # noqa: E402
 from cv_detector import (  # noqa: E402
     build_structured_cv_output,
     detect_language,
     detect_rtdetr_v2,
+    generate_text_masks,
+    get_compute_device,
     is_rtdetr_available,
     normalize_bbox,
     sort_reading_order,
@@ -72,8 +75,10 @@ from llm_fix import apply_translator_overrides  # noqa: E402
 from postprocess import postprocess_manga_text  # noqa: E402
 
 PAGES_DIR = BASE_DIR / "pages_store"
+MASKS_DIR = BASE_DIR / "masks_store"
 FONTS_DIR = MIT_ROOT / "fonts"
 PAGES_DIR.mkdir(parents=True, exist_ok=True)
+MASKS_DIR.mkdir(parents=True, exist_ok=True)
 
 APP_NAME = "GreenMangaTL"
 APP_VERSION = "3.0.0"
@@ -153,13 +158,14 @@ bearer_scheme = HTTPBearer(auto_error=False)
 _engine: Optional[MangaTranslator] = None
 _engine_thread_lock = threading.Lock()
 _pages_store: Dict[str, Dict[str, Any]] = {}
+_debug_store: Dict[str, Dict[str, Any]] = {}
 
 
 def get_engine() -> MangaTranslator:
     global _engine
     if _engine is None:
         torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
-        use_gpu = os.environ.get("MIT_USE_GPU", "0") == "1"
+        use_gpu = get_compute_device() == "cuda"
         default_font = FONTS_DIR / "anime_ace_3.ttf"
         _engine = MangaTranslator(
             params={
@@ -646,6 +652,183 @@ async def cv_extract_structured(
     gc.collect()
 
     return await asyncio.to_thread(build_structured_cv_output, img, raw_dets, ocr_regions, reading_order)
+
+
+def _run_manga_ocr_engine_sync(
+    filename: str,
+    img: Image.Image,
+    bubble_detector: str = "rtdetr_v2",
+    text_detector: str = DEFAULT_DETECTOR,
+    ocr: str = DEFAULT_OCR,
+    threshold: float = 0.30,
+    reading_order: str = "manga",
+    fast_mode: bool = True,
+    save_masks: bool = True,
+) -> Dict[str, Any]:
+    t0 = time.time()
+    debug_id = uuid.uuid4().hex[:12]
+
+    # 1. Bubble detection (sync)
+    raw_dets, _ = _detect_only_sync(img, bubble_detector, threshold, reading_order, fast_mode)
+
+    # 2. OCR extraction (sync, no translation)
+    ctx, _ = _analyze_sync(
+        img, "none", "ENG", "anime_ace_3.ttf", {}, "", "", "", text_detector, ocr, "none", False, fast_mode
+    )
+    ocr_regions = []
+    for reg in ctx.text_regions or []:
+        xyxy = [int(v) for v in (reg.xyxy.tolist() if hasattr(reg.xyxy, "tolist") else reg.xyxy)]
+        x1, y1, x2, y2 = xyxy
+        ocr_regions.append(
+            {
+                "x": x1,
+                "y": y1,
+                "w": max(1, x2 - x1),
+                "h": max(1, y2 - y1),
+                "text": reg.text or "",
+                "confidence": float(getattr(reg, "prob", 0.9)),
+            }
+        )
+    del ctx
+    gc.collect()
+
+    structured = build_structured_cv_output(img, raw_dets, ocr_regions, reading_order)
+    masks_dir = str(MASKS_DIR / debug_id) if save_masks else None
+    masks = generate_text_masks(img.width, img.height, structured["text_regions"], masks_dir=masks_dir)
+
+    duration_ms = int((time.time() - t0) * 1000)
+    result = {
+        "engine": {"name": f"{APP_NAME} OCR Engine", "version": APP_VERSION, "device": get_compute_device()},
+        "debug_id": debug_id,
+        "image": {"filename": filename, "width": img.width, "height": img.height},
+        "processing": {"status": "completed", "duration_ms": duration_ms},
+        "panels": structured["panels"],
+        "bubbles": structured["bubbles"],
+        "text_regions": structured["text_regions"],
+        "masks": masks,
+        "issues": structured["issues"],
+    }
+    if len(_debug_store) >= 20:
+        _debug_store.pop(next(iter(_debug_store)), None)
+    _debug_store[debug_id] = result
+    return result
+
+
+@app.post("/api/v1/bubbles", tags=["Computer Vision"])
+async def detect_bubbles_only(
+    file: UploadFile = File(...),
+    threshold: float = Form(0.30),
+    reading_order: str = Form("manga"),
+    fast_mode: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Dedicated Speech Bubble Detector (RT-DETR-v2 + OpenCV Polygons + Black Occlusion Filter)."""
+    raw_bytes = await file.read()
+    from io import BytesIO
+    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+    dets, used = await asyncio.to_thread(_detect_only_sync, img, "rtdetr_v2", threshold, reading_order, fast_mode)
+    bubbles = [
+        d for d in dets
+        if "bubble" in d.get("label", "").lower() and "text" not in d.get("label", "").lower()
+    ]
+    return {
+        "detector": used,
+        "width": img.width,
+        "height": img.height,
+        "total_bubbles": len(bubbles),
+        "bubbles": bubbles,
+    }
+
+
+@app.post("/api/v1/analyze", tags=["Manga OCR Engine"])
+async def manga_ocr_analyze(
+    file: UploadFile = File(...),
+    bubble_detector: str = Form("rtdetr_v2"),
+    text_detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    threshold: float = Form(0.30),
+    reading_order: str = Form("manga"),
+    fast_mode: bool = Form(True),
+    save_masks: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Standard Manga OCR Engine Pipeline (No Translation): Panels, Bubbles, Polygons, OCR, Masks, Reading Order."""
+    raw_bytes = await file.read()
+    from io import BytesIO
+    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+    return await asyncio.to_thread(
+        _run_manga_ocr_engine_sync,
+        file.filename or "page.png",
+        img,
+        bubble_detector,
+        text_detector,
+        ocr,
+        threshold,
+        reading_order,
+        fast_mode,
+        save_masks,
+    )
+
+
+@app.post("/api/v1/batch", tags=["Manga OCR Engine"])
+async def start_batch_ocr(
+    files: List[UploadFile] = File(...),
+    bubble_detector: str = Form("rtdetr_v2"),
+    text_detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    reading_order: str = Form("manga"),
+    fast_mode: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Queue a batch chapter OCR job (accepts ZIP/CBZ or multiple PNG/JPG/WebP images)."""
+    uploads = [(f.filename or "page.png", await f.read()) for f in files]
+    items = extract_images_from_uploads(uploads)
+    if not items:
+        raise HTTPException(status_code=400, detail="No valid images or ZIP/CBZ found")
+    rec = create_batch(len(items))
+
+    def _process_one(fname: str, img: Image.Image) -> Dict[str, Any]:
+        return _run_manga_ocr_engine_sync(
+            fname, img, bubble_detector, text_detector, ocr, 0.30, reading_order, fast_mode, False
+        )
+
+    asyncio.create_task(run_batch_job(rec["batch_id"], items, _process_one))
+    return {"batch_id": rec["batch_id"], "status": rec["status"], "total_pages": rec["total_pages"]}
+
+
+@app.get("/api/v1/batch/{batch_id}", tags=["Manga OCR Engine"])
+async def get_batch_status(batch_id: str, user: str = Depends(require_auth)):
+    """Get batch chapter OCR status, progress, and combined JSON results."""
+    rec = get_batch(batch_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    return rec
+
+
+@app.post("/api/v1/batch/{batch_id}/cancel", tags=["Manga OCR Engine"])
+async def cancel_batch_job(batch_id: str, user: str = Depends(require_auth)):
+    if not cancel_batch(batch_id):
+        raise HTTPException(status_code=404, detail="Batch not found")
+    return {"batch_id": batch_id, "status": "CANCELLED"}
+
+
+@app.get("/api/v1/masks/{mask_id}.png", tags=["Manga OCR Engine"])
+async def get_mask_png(mask_id: str):
+    """Download a binary PNG text mask generated by /api/v1/analyze."""
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", mask_id)
+    matches = list(MASKS_DIR.glob(f"*/{safe}.png")) + list(MASKS_DIR.glob(f"{safe}.png"))
+    if not matches:
+        raise HTTPException(status_code=404, detail="Mask PNG not found")
+    return FileResponse(str(matches[0]), media_type="image/png")
+
+
+@app.get("/api/v1/debug/{debug_id}", tags=["Manga OCR Engine"])
+async def get_debug_info(debug_id: str, user: str = Depends(require_auth)):
+    """Inspect stored CV + OCR debug output for a processed page."""
+    rec = _debug_store.get(debug_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Debug record not found")
+    return rec
 
 
 @app.post("/api/v1/translate/text", tags=["Translation"])
