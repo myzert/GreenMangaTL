@@ -10,6 +10,14 @@ if [[ ! -f "$ROOT_DIR/web_api/.env" && -f "$ROOT_DIR/web_api/.env.example" ]]; t
   echo "[GreenMangaTL] Created web_api/.env from .env.example (please set GM_PASSWORD & GM_API_KEY)."
 fi
 
+# Load web_api/.env if present
+if [[ -f "$ROOT_DIR/web_api/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT_DIR/web_api/.env"
+  set +a
+fi
+
 # Prefer local virtualenv if present
 PYTHON_BIN="python3"
 if [[ -x "$ROOT_DIR/.venv/bin/python" ]]; then
