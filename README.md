@@ -13,9 +13,10 @@
 
 ## Key Features
 
-- **API-First + Built-in Test Playground UI (`/ui`)**:
+- **100% Pure REST API + OpenAPI 3.1**:
   - Interactive Swagger UI (`/docs`), ReDoc (`/redoc`), and OpenAPI schema (`/openapi.json`).
-  - Built-in Test UI/UX Playground at `/ui` to test authentication, CV detection, OCR, clean text-free output, full translation, and JSON responses right in your browser.
+  - Designed as a headless backend for your own custom client/frontend app.
+  - Real-time server telemetry endpoints (`GET /api/v1/status` & SSE `GET /api/v1/status/stream`) protected by authentication.
 - **Dual Image Output + JSON (`rendered` + `clean/inpainted` + `boxes`)**:
   - `POST /api/v1/pages/analyze` returns **both** the **translated rendered image** (`rendered_url` / `rendered_base64`) and the **clean no-text inpainted image** (`inpainted_url` / `inpainted_base64`) alongside structured JSON bounding boxes, original text, and translated text.
   - `POST /api/v1/pages/clean` removes all text/bubbles and returns the clean no-text image directly (or JSON + boxes).
@@ -68,10 +69,9 @@ bash setup.sh
 bash start.sh
 ```
 Then open:
-- **Test UI Playground**: `http://localhost:8080/ui`
-- **Live Server Status**: `http://localhost:8080/status` (real-time SSE telemetry, CPU/RAM/Disk, batch queue & activity logs)
 - **Swagger OpenAPI Docs**: `http://localhost:8080/docs`
 - **ReDoc**: `http://localhost:8080/redoc`
+- **OpenAPI JSON**: `http://localhost:8080/openapi.json`
 
 ### 4. Docker Compose
 ```bash
@@ -88,9 +88,9 @@ docker compose up -d --build
 ```bash
 curl -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin"}'
+  -d '{"username":"admin","password":"<YOUR_PASSWORD>"}'
 ```
-Or pass `-H "X-API-Key: <GM_API_KEY>"` on any protected endpoint.
+Or pass `-H "X-API-Key: <GM_API_KEY>"` on any protected endpoint. All operational, image, mask, batch, and live status endpoints require authentication.
 
 ### Structured CV + OCR Extraction (No Translation, Polygons + Normalized Coords)
 ```bash
