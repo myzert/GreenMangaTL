@@ -1,0 +1,103 @@
+{
+  "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-12-07T18:35:00+07:00",
+  "name": "GreenMangaTL API",
+  "author": "myzert",
+  "description": "GreenMangaTL (GPL-v3) Standalone Manga CV & Translation REST API (RT-DETR-v2, CTD, OCR, Google Translate & Fixed LLM Translators, OpenAPI /docs).",
+  "features": null,
+  "docker_images": {
+    "Python 3.11": "ghcr.io/parkervcp/yolks:python_3.11",
+    "Python 3.10": "ghcr.io/parkervcp/yolks:python_3.10"
+  },
+  "file_denylist": [],
+  "startup": "bash start.sh",
+  "config": {
+    "files": "{}",
+    "startup": "{\r\n    \"done\": \"Uvicorn running on\"\r\n}",
+    "logs": "{}",
+    "stop": "^C"
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/bash\napt-get update && apt-get install -y git curl libgl1 libglib2.0-0 libsm6 libxext6 libxrender1\ncd /mnt/server\nif [ ! -d \".git\" ]; then\n  git clone https://github.com/myzert/GreenMangaTL.git .\nelse\n  git pull origin main\nfi\nif [ ! -d \"manga-image-translator/manga_translator\" ]; then\n  git clone --depth 1 https://github.com/zyddnys/manga-image-translator.git manga-image-translator\nfi\npython3 -m venv .venv\n.venv/bin/pip install --upgrade pip wheel\n.venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu\nif [ -f manga-image-translator/requirements.txt ]; then\n  .venv/bin/pip install -r manga-image-translator/requirements.txt || true\nfi\n.venv/bin/pip install -r web_api/requirements.txt\ncp -n web_api/.env.example web_api/.env || true\nchmod +x start.sh setup.sh\necho 'GreenMangaTL installation finished!'\n",
+      "container": "python:3.11-slim",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Auth Enabled",
+      "description": "Require password login or X-API-Key for protected endpoints (true/false).",
+      "env_variable": "GM_AUTH_ENABLED",
+      "default_value": "true",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|in:true,false",
+      "field_type": "text"
+    },
+    {
+      "name": "Admin Username",
+      "description": "Username for /api/v1/auth/login.",
+      "env_variable": "GM_USERNAME",
+      "default_value": "admin",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:64",
+      "field_type": "text"
+    },
+    {
+      "name": "Admin Password",
+      "description": "Password for /api/v1/auth/login (change this!).",
+      "env_variable": "GM_PASSWORD",
+      "default_value": "greenmangatl123",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|min:4|max:128",
+      "field_type": "text"
+    },
+    {
+      "name": "API Key",
+      "description": "Static X-API-Key header secret for external apps.",
+      "env_variable": "GM_API_KEY",
+      "default_value": "gmtl_live_change_me",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|min:8|max:128",
+      "field_type": "text"
+    },
+    {
+      "name": "Default Translator",
+      "description": "Default translation engine (google, gemini, chatgpt, deepseek, groq, none).",
+      "env_variable": "GM_DEFAULT_TRANSLATOR",
+      "default_value": "google",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:32",
+      "field_type": "text"
+    },
+    {
+      "name": "Torch CPU Threads",
+      "description": "Number of PyTorch CPU threads.",
+      "env_variable": "TORCH_THREADS",
+      "default_value": "4",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|min:1|max:64",
+      "field_type": "text"
+    },
+    {
+      "name": "Use CUDA GPU",
+      "description": "Set to 1 to enable CUDA GPU if available, 0 for CPU.",
+      "env_variable": "MIT_USE_GPU",
+      "default_value": "0",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|in:0,1",
+      "field_type": "text"
+    }
+  ]
+}

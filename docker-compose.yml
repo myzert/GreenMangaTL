@@ -1,0 +1,15 @@
+services:
+  greenmangatl:
+    build: .
+    container_name: greenmangatl-api
+    restart: unless-stopped
+    ports:
+      - "${GM_PORT:-8080}:8080"
+    env_file:
+      - ./web_api/.env
+    volumes:
+      - ./web_api/pages_store:/app/web_api/pages_store
+      - hf_cache:/root/.cache/huggingface
+
+volumes:
+  hf_cache:

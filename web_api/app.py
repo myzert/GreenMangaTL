@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TL-NINONAKANO REST API Engine (Auth, API Key, OpenAPI, Real OCR/Translate/Typeset)."""
+"""GreenMangaTL REST API Engine (GPL-v3) — CV Bubble/Text/Coordinate Detection, OCR, Google Translate & LLM Pipeline."""
 
 import asyncio
 import gc
@@ -14,6 +14,7 @@ import threading
 import time
 import traceback
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -24,17 +25,20 @@ import torch
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Security, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+load_dotenv(BASE_DIR.parent / ".env")
 
-MIT_ROOT = Path(os.environ.get("MIT_ROOT", "/root/manga-tl/manga-image-translator")).resolve()
+MIT_ROOT = Path(os.environ.get("MIT_ROOT", str(BASE_DIR.parent / "manga-image-translator"))).resolve()
 if str(MIT_ROOT) not in sys.path:
     sys.path.insert(0, str(MIT_ROOT))
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
 from manga_translator import MangaTranslator  # noqa: E402
 from manga_translator.config import (  # noqa: E402
@@ -52,38 +56,83 @@ from manga_translator.config import (  # noqa: E402
     Translator,
     TranslatorConfig,
 )
+from manga_translator.translators import TranslatorChain, dispatch as mit_dispatch  # noqa: E402
 from manga_translator.utils import TextBlock  # noqa: E402
+from cv_detector import detect_rtdetr_v2, is_rtdetr_available, sort_reading_order  # noqa: E402
+from llm_fix import apply_translator_overrides  # noqa: E402
 from postprocess import postprocess_manga_text  # noqa: E402
 
 PAGES_DIR = BASE_DIR / "pages_store"
 FONTS_DIR = MIT_ROOT / "fonts"
 PAGES_DIR.mkdir(parents=True, exist_ok=True)
 
-AUTH_USERNAME = os.environ.get("TL_USERNAME", "yuri")
-AUTH_PASSWORD = os.environ.get("TL_PASSWORD", "izanurdin")
-API_KEY_SECRET = os.environ.get("TL_API_KEY", "nnk_live_change_me")
-SESSION_SECRET = os.environ.get("TL_SESSION_SECRET", secrets.token_hex(32))
+APP_NAME = "GreenMangaTL"
+APP_VERSION = "3.0.0"
+
+AUTH_ENABLED = os.environ.get("GM_AUTH_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+AUTH_USERNAME = os.environ.get("GM_USERNAME") or os.environ.get("TL_USERNAME", "admin")
+AUTH_PASSWORD = os.environ.get("GM_PASSWORD") or os.environ.get("TL_PASSWORD", "greenmangatl")
+API_KEY_SECRET = os.environ.get("GM_API_KEY") or os.environ.get("TL_API_KEY", "gmtl_live_change_me")
+SESSION_SECRET = os.environ.get("GM_SESSION_SECRET") or os.environ.get("TL_SESSION_SECRET") or secrets.token_hex(32)
 DISCORD_STATUS_WEBHOOK = os.environ.get("DISCORD_STATUS_WEBHOOK", "")
 NH_API_KEY = os.environ.get("NH_API_KEY", "")
 
+DEFAULT_DETECTOR = os.environ.get("GM_DEFAULT_DETECTOR", "default")
+DEFAULT_OCR = os.environ.get("GM_DEFAULT_OCR", "48px")
+DEFAULT_INPAINTER = os.environ.get("GM_DEFAULT_INPAINTER", "lama_large")
+DEFAULT_TRANSLATOR = os.environ.get("GM_DEFAULT_TRANSLATOR", "google")
+
+
+def _print_startup_banner() -> None:
+    host = os.environ.get("GM_HOST", "0.0.0.0")
+    port = os.environ.get("GM_PORT", os.environ.get("SERVER_PORT", "8080"))
+    gpu = os.environ.get("MIT_USE_GPU", "0") == "1"
+    print(
+        f"""
+============================================================
+   ____                     __  __                         _____ _
+  / ___|_ __ ___  ___ _ __ |  \\/  | __ _ _ __   __ _  __ _|_   _| |
+ | |  _| '__/ _ \\/ _ \\ '_ \\| |\\/| |/ _` | '_ \\ / _` |/ _` | | | | |
+ | |_| | | |  __/  __/ | | | |  | | (_| | | | | (_| | (_| | | | | |___
+  \\____|_|  \\___|\\___|_| |_|_|  |_|\\__,_|_| |_|\\__,_|\\__,_| |_| |_____|
+
+  {APP_NAME} REST API v{APP_VERSION} (GPL-v3)
+  Server    : http://{host}:{port}
+  OpenAPI   : http://{host}:{port}/docs  |  /redoc  |  /openapi.json
+  Auth      : {"ENABLED (Password + X-API-Key)" if AUTH_ENABLED else "DISABLED"}
+  Compute   : {"CUDA GPU" if gpu else "CPU"} (TORCH_THREADS={os.environ.get("TORCH_THREADS", "4")})
+  RT-DETR-v2: {"Available" if is_rtdetr_available() else "Not installed (using CTD/DBNet)"}
+  Translator: {DEFAULT_TRANSLATOR} (default) + Fixed LLM Support
+============================================================
+""".strip()
+    )
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _print_startup_banner()
+    yield
+
+
 app = FastAPI(
-    title="TL-NINONAKANO API",
-    description="Manga Translation Workspace REST API: Bubble Detection, OCR, Translation, and Fast Typesetting.",
-    version="2.0.0",
+    title=f"{APP_NAME} API",
+    description=(
+        "GreenMangaTL (GPL-v3) Standalone REST API for Manga/Manhwa/Manhua Computer Vision & Translation: "
+        "RT-DETR-v2 / CTD Bubble & Text Coordinate Detection, Multilingual OCR, Google Translate & Fixed LLM Translators, "
+        "Inpainting, and Typesetting."
+    ),
+    version=APP_VERSION,
+    license_info={"name": "GNU General Public License v3.0", "url": "https://www.gnu.org/licenses/gpl-3.0.html"},
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
+    lifespan=lifespan,
 )
 
+cors_origins = [o.strip() for o in os.environ.get("GM_CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://manga-tl.ninonakano.my.id",
-        "http://manga-tl.ninonakano.my.id",
-        "http://209.97.164.90",
-        "http://209.97.164.90:8080",
-        "*",
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -138,13 +187,15 @@ async def require_auth(
     api_key: Optional[str] = Security(api_key_header),
     bearer: Optional[HTTPAuthorizationCredentials] = Security(bearer_scheme),
 ) -> str:
+    if not AUTH_ENABLED:
+        return "anonymous"
     if api_key and hmac.compare_digest(api_key, API_KEY_SECRET):
         return "api-key"
     if bearer and bearer.credentials:
         user = _verify_token(bearer.credentials)
         if user:
             return user
-    raise HTTPException(status_code=401, detail="Unauthorized: invalid API key or session token")
+    raise HTTPException(status_code=401, detail="Unauthorized: invalid API key or Bearer token")
 
 
 def _send_discord_status(message: str) -> None:
@@ -154,6 +205,13 @@ def _send_discord_status(message: str) -> None:
         requests.post(DISCORD_STATUS_WEBHOOK, json={"content": message}, timeout=8)
     except Exception:
         pass
+
+
+def _parse_enum(enum_cls: Any, value: str, fallback: Any) -> Any:
+    try:
+        return enum_cls(value)
+    except Exception:
+        return fallback
 
 
 def _preserve_dark_bubbles(ctx: Any) -> None:
@@ -205,44 +263,24 @@ def _preserve_dark_bubbles(ctx: Any) -> None:
     ctx.img_inpainted = inp
 
 
-def _analyze_sync(
-    img: Image.Image,
+def _build_config(
     translator_name: str,
     target_lang: str,
-    font_name: str,
-    glossary: Dict[str, str],
-    api_key: str,
-    auto_typeset: bool = True,
-    fast_mode: bool = True,
-):
-    if api_key:
-        if "gemini" in translator_name:
-            os.environ["GEMINI_API_KEY"] = api_key
-        elif "chatgpt" in translator_name or "openai" in translator_name:
-            os.environ["OPENAI_API_KEY"] = api_key
-        elif "deepseek" in translator_name:
-            os.environ["DEEPSEEK_API_KEY"] = api_key
-        elif "groq" in translator_name:
-            os.environ["GROQ_API_KEY"] = api_key
+    detector_name: str,
+    ocr_name: str,
+    inpainter_name: str,
+    fast_mode: bool,
+) -> Config:
+    det_enum = _parse_enum(Detector, detector_name, Detector.default)
+    ocr_enum = _parse_enum(Ocr, ocr_name, Ocr.ocr48px)
+    inp_enum = _parse_enum(Inpainter, inpainter_name, Inpainter.lama_large)
+    tl_enum = _parse_enum(Translator, translator_name, Translator.google)
 
-    engine = get_engine()
-    if font_name and (FONTS_DIR / font_name).exists():
-        engine.font_path = str(FONTS_DIR / font_name)
-
-    cfg = Config(
-        translator=TranslatorConfig(
-            translator=Translator(translator_name),
-            target_lang=target_lang,
-        ),
-        detector=DetectorConfig(
-            detector=Detector.default,
-            detection_size=1280 if fast_mode else 2048,
-        ),
-        ocr=OcrConfig(ocr=Ocr.ocr48px, min_text_length=2, prob=0.35, ignore_bubble=5),
-        inpainter=InpainterConfig(
-            inpainter=Inpainter.lama_large,
-            inpainting_size=1024 if fast_mode else 2048,
-        ),
+    return Config(
+        translator=TranslatorConfig(translator=tl_enum, target_lang=target_lang),
+        detector=DetectorConfig(detector=det_enum, detection_size=1280 if fast_mode else 2048),
+        ocr=OcrConfig(ocr=ocr_enum, min_text_length=2, prob=0.35, ignore_bubble=5),
+        inpainter=InpainterConfig(inpainter=inp_enum, inpainting_size=1024 if fast_mode else 2048),
         render=RenderConfig(
             renderer=Renderer.manga2Eng,
             direction=Direction.h if target_lang.upper() in {"IND", "ENG"} else Direction.auto,
@@ -252,6 +290,64 @@ def _analyze_sync(
         kernel_size=9,
         mask_dilation_offset=50,
     )
+
+
+def _detect_only_sync(img: Image.Image, detector_name: str, threshold: float, reading_order: str, fast_mode: bool):
+    if detector_name == "rtdetr_v2":
+        if is_rtdetr_available():
+            return detect_rtdetr_v2(img, threshold=threshold, reading_order=reading_order), "rtdetr_v2"
+        detector_name = "ctd"
+
+    engine = get_engine()
+    cfg = _build_config("none", "ENG", detector_name, DEFAULT_OCR, "none", fast_mode)
+    with _engine_thread_lock:
+        loop = asyncio.new_event_loop()
+        try:
+            ctx = loop.run_until_complete(engine.translate(img, cfg))
+            boxes = []
+            for reg in ctx.text_regions or []:
+                xyxy = [int(v) for v in (reg.xyxy.tolist() if hasattr(reg.xyxy, "tolist") else reg.xyxy)]
+                x1, y1, x2, y2 = xyxy
+                boxes.append(
+                    {
+                        "id": "B0",
+                        "label": "text",
+                        "x": x1,
+                        "y": y1,
+                        "w": max(1, x2 - x1),
+                        "h": max(1, y2 - y1),
+                        "confidence": round(float(getattr(reg, "prob", 1.0)), 4),
+                        "polygon": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+                        "reading_order": 0,
+                    }
+                )
+            return sort_reading_order(boxes, mode=reading_order), detector_name
+        finally:
+            loop.close()
+
+
+def _analyze_sync(
+    img: Image.Image,
+    translator_name: str,
+    target_lang: str,
+    font_name: str,
+    glossary: Dict[str, str],
+    api_key: str,
+    llm_model: str,
+    api_base: str,
+    detector_name: str,
+    ocr_name: str,
+    inpainter_name: str,
+    auto_typeset: bool = True,
+    fast_mode: bool = True,
+):
+    apply_translator_overrides(translator_name, api_key=api_key, llm_model=llm_model, api_base=api_base)
+
+    engine = get_engine()
+    if font_name and (FONTS_DIR / font_name).exists():
+        engine.font_path = str(FONTS_DIR / font_name)
+
+    cfg = _build_config(translator_name, target_lang, detector_name, ocr_name, inpainter_name, fast_mode)
 
     with _engine_thread_lock:
         loop = asyncio.new_event_loop()
@@ -267,7 +363,7 @@ def _analyze_sync(
                         target_lang=target_lang,
                         glossary=glossary,
                     )
-                if auto_typeset:
+                if auto_typeset and inpainter_name != "none":
                     rendered = loop.run_until_complete(engine._run_text_rendering(cfg, ctx))
                     ctx.result = Image.fromarray(rendered) if not isinstance(rendered, Image.Image) else rendered
             return ctx, cfg
@@ -288,7 +384,6 @@ def _typeset_sync(
         engine.font_path = str(FONTS_DIR / font_name)
     cfg.render.font_size_offset = font_size_offset
 
-    # Rebuild or update TextBlocks from user-edited coordinates & translations
     new_regions: List[TextBlock] = []
     existing = ctx.text_regions or []
     for i, b in enumerate(boxes):
@@ -346,46 +441,166 @@ class TypesetRequest(BaseModel):
     font_size_offset: int = 0
 
 
+class TextTranslateRequest(BaseModel):
+    texts: List[str] = Field(..., min_length=1, description="List of source strings to translate")
+    translator: str = Field(default="google", description="Translator engine (default: google)")
+    target_lang: str = Field(default="IND", description="Target language code (e.g. IND, ENG, JPN)")
+    api_key: str = Field(default="", description="Optional LLM API key")
+    llm_model: str = Field(default="", description="Optional LLM model override (e.g. gpt-4o-mini, gemini-2.0-flash)")
+    api_base: str = Field(default="", description="Optional OpenAI-compatible base URL")
+
+
 class StatusNotifyRequest(BaseModel):
     message: str
+
+
+class NhImportRequest(BaseModel):
+    gallery: str = Field(..., description="nhentai gallery ID or URL (e.g. 557816)")
+    api_key: Optional[str] = Field(default=None, description="Optional override nhentai v2 API key")
+
+
+@app.get("/", tags=["System"])
+async def root():
+    """API-only root index with OpenAPI links and quick status."""
+    return {
+        "service": APP_NAME,
+        "version": APP_VERSION,
+        "license": "GPL-3.0",
+        "auth_enabled": AUTH_ENABLED,
+        "docs": "/docs",
+        "redoc": "/redoc",
+        "openapi": "/openapi.json",
+        "health": "/api/v1/health",
+    }
 
 
 @app.get("/api/v1/health", tags=["System"])
 async def health():
     fonts = sorted([f.name for f in FONTS_DIR.iterdir() if f.is_file()]) if FONTS_DIR.exists() else []
+    detectors = (["rtdetr_v2"] if is_rtdetr_available() else []) + [d.value for d in Detector]
     return {
         "status": "ok",
-        "service": "TL-NINONAKANO",
+        "service": APP_NAME,
+        "version": APP_VERSION,
+        "auth_enabled": AUTH_ENABLED,
+        "rtdetr_available": is_rtdetr_available(),
+        "detectors": detectors,
+        "ocrs": [o.value for o in Ocr],
+        "inpainters": [i.value for i in Inpainter],
         "translators": [t.value for t in Translator],
         "fonts": fonts,
     }
 
 
+@app.get("/api/v1/models", tags=["System"])
+async def list_models(user: str = Depends(require_auth)):
+    """List available CV detectors, OCR engines, inpainters, translators, and fonts."""
+    return await health()
+
+
 @app.post("/api/v1/auth/login", tags=["Auth"])
 async def login(req: LoginRequest):
-    if req.username != AUTH_USERNAME or req.password != AUTH_PASSWORD:
-        raise HTTPException(status_code=401, detail="Username atau password salah")
-    return {"token": _sign_token(req.username), "username": req.username}
+    """Exchange username & password for a 7-day Bearer session token."""
+    if not AUTH_ENABLED:
+        return {"token": _sign_token(req.username or "guest"), "username": req.username or "guest", "auth_enabled": False}
+    if not (hmac.compare_digest(req.username, AUTH_USERNAME) and hmac.compare_digest(req.password, AUTH_PASSWORD)):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    return {"token": _sign_token(req.username), "username": req.username, "token_type": "bearer"}
 
 
 @app.get("/api/v1/auth/me", tags=["Auth"])
 async def me(user: str = Depends(require_auth)):
-    return {"authenticated": True, "user": user}
+    return {"authenticated": True, "user": user, "auth_enabled": AUTH_ENABLED}
+
+
+@app.post("/api/v1/detect", tags=["Computer Vision"])
+async def detect_only(
+    file: UploadFile = File(...),
+    detector: str = Form("rtdetr_v2"),
+    threshold: float = Form(0.35),
+    reading_order: str = Form("manga"),
+    fast_mode: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Fast CV-only Bubble, Text, and Coordinate Detector (RT-DETR-v2 / CTD / DBNet)."""
+    raw_bytes = await file.read()
+    from io import BytesIO
+    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+    boxes, used_detector = await asyncio.to_thread(_detect_only_sync, img, detector, threshold, reading_order, fast_mode)
+    return {
+        "detector": used_detector,
+        "width": img.width,
+        "height": img.height,
+        "total_boxes": len(boxes),
+        "boxes": boxes,
+    }
+
+
+@app.post("/api/v1/ocr", tags=["Computer Vision"])
+async def ocr_only(
+    file: UploadFile = File(...),
+    detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    fast_mode: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Run Bubble/Text Detection + Multilingual OCR only (no translation or inpainting)."""
+    raw_bytes = await file.read()
+    from io import BytesIO
+    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+    ctx, _ = await asyncio.to_thread(
+        _analyze_sync, img, "none", "ENG", "anime_ace_3.ttf", {}, "", "", "", detector, ocr, "none", False, fast_mode
+    )
+    boxes = []
+    for idx, reg in enumerate(ctx.text_regions or []):
+        xyxy = [int(v) for v in (reg.xyxy.tolist() if hasattr(reg.xyxy, "tolist") else reg.xyxy)]
+        bx1, by1, bx2, by2 = xyxy
+        boxes.append(
+            {
+                "id": f"B{idx + 1}",
+                "x": bx1,
+                "y": by1,
+                "w": max(1, bx2 - bx1),
+                "h": max(1, by2 - by1),
+                "text": reg.text or "",
+            }
+        )
+    del ctx
+    gc.collect()
+    return {"width": img.width, "height": img.height, "total_boxes": len(boxes), "boxes": boxes}
+
+
+@app.post("/api/v1/translate/text", tags=["Translation"])
+async def translate_text_batch(req: TextTranslateRequest, user: str = Depends(require_auth)):
+    """Standalone text translation endpoint using Google Translate (default) or fixed LLM translators."""
+    apply_translator_overrides(req.translator, api_key=req.api_key, llm_model=req.llm_model, api_base=req.api_base)
+    chain = TranslatorChain(f"{req.translator}:{req.target_lang}")
+    translated = await mit_dispatch(chain, req.texts)
+    return {
+        "translator": req.translator,
+        "target_lang": req.target_lang,
+        "translations": [postprocess_manga_text(t or "", target_lang=req.target_lang) for t in translated],
+    }
 
 
 @app.post("/api/v1/pages/analyze", tags=["Pipeline"])
 async def analyze_page(
     file: UploadFile = File(...),
-    translator: str = Form("google"),
+    translator: str = Form(DEFAULT_TRANSLATOR),
     target_lang: str = Form("IND"),
+    detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    inpainter: str = Form(DEFAULT_INPAINTER),
     font_name: str = Form("anime_ace_3.ttf"),
     glossary_json: str = Form("{}"),
     api_key: str = Form(""),
+    llm_model: str = Form(""),
+    api_base: str = Form(""),
     auto_typeset: bool = Form(True),
     fast_mode: bool = Form(True),
     user: str = Depends(require_auth),
 ):
-    """Run Bubble Detection + OCR + AI Translation + Inpainting on a single manga page."""
+    """Run full pipeline: Bubble/Text Detection + OCR + Google/LLM Translation + Inpainting + Typesetting."""
     page_id = uuid.uuid4().hex[:12]
     pdir = PAGES_DIR / page_id
     pdir.mkdir(parents=True, exist_ok=True)
@@ -407,11 +622,24 @@ async def analyze_page(
 
     try:
         ctx, cfg = await asyncio.to_thread(
-            _analyze_sync, img, translator, target_lang, font_name, glossary, api_key.strip(), auto_typeset, fast_mode
+            _analyze_sync,
+            img,
+            translator,
+            target_lang,
+            font_name,
+            glossary,
+            api_key.strip(),
+            llm_model.strip(),
+            api_base.strip(),
+            detector,
+            ocr,
+            inpainter,
+            auto_typeset,
+            fast_mode,
         )
     except Exception as exc:
         traceback.print_exc()
-        _send_discord_status(f"[TL-NINONAKANO] Error analyze `{file.filename}`: {exc}")
+        _send_discord_status(f"[{APP_NAME}] Error analyze `{file.filename}`: {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
 
     if ctx.img_inpainted is not None:
@@ -443,11 +671,9 @@ async def analyze_page(
         )
 
     if auto_typeset:
-        # Free heavy numpy/tensor buffers immediately so 200+ page batches never OOM
         del ctx
         gc.collect()
     else:
-        # Keep only the 5 most recent pages in RAM for manual re-typeset
         if len(_pages_store) >= 5:
             oldest_key = next(iter(_pages_store))
             _pages_store.pop(oldest_key, None)
@@ -464,7 +690,7 @@ async def analyze_page(
             "rendered_path": rendered_path,
         }
 
-    _send_discord_status(f"[TL-NINONAKANO] `{file.filename}` selesai ({len(boxes)} bubble, translator={translator})")
+    _send_discord_status(f"[{APP_NAME}] `{file.filename}` selesai ({len(boxes)} bubble, translator={translator})")
 
     return {
         "page_id": page_id,
@@ -477,21 +703,54 @@ async def analyze_page(
     }
 
 
+@app.post("/api/v1/pages/translate", tags=["Pipeline"])
+async def translate_page_direct(
+    file: UploadFile = File(...),
+    translator: str = Form(DEFAULT_TRANSLATOR),
+    target_lang: str = Form("IND"),
+    detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    inpainter: str = Form(DEFAULT_INPAINTER),
+    font_name: str = Form("anime_ace_3.ttf"),
+    api_key: str = Form(""),
+    llm_model: str = Form(""),
+    api_base: str = Form(""),
+    fast_mode: bool = Form(True),
+    user: str = Depends(require_auth),
+):
+    """Single-call manga translation: returns the rendered PNG image directly."""
+    res = await analyze_page(
+        file=file,
+        translator=translator,
+        target_lang=target_lang,
+        detector=detector,
+        ocr=ocr,
+        inpainter=inpainter,
+        font_name=font_name,
+        glossary_json="{}",
+        api_key=api_key,
+        llm_model=llm_model,
+        api_base=api_base,
+        auto_typeset=True,
+        fast_mode=fast_mode,
+        user=user,
+    )
+    rendered_path = PAGES_DIR / res["page_id"] / "rendered.png"
+    return Response(content=rendered_path.read_bytes(), media_type="image/png")
+
+
 @app.post("/api/v1/pages/{page_id}/typeset", tags=["Pipeline"])
 async def typeset_page(page_id: str, req: TypesetRequest, user: str = Depends(require_auth)):
     """Re-render edited coordinates & translations onto the inpainted image without re-running OCR."""
     rec = _pages_store.get(page_id)
     if not rec:
-        raise HTTPException(status_code=404, detail="Page not found in memory (re-analyze if server restarted)")
+        raise HTTPException(status_code=404, detail="Page not found in memory (re-analyze with auto_typeset=false)")
 
     await asyncio.to_thread(
         _typeset_sync, rec["ctx"], rec["cfg"], req.boxes, req.font_name, req.font_size_offset, rec["rendered_path"]
     )
     v = uuid.uuid4().hex[:6]
-    return {
-        "page_id": page_id,
-        "rendered_url": f"/api/v1/pages/{page_id}/image/rendered?v={v}",
-    }
+    return {"page_id": page_id, "rendered_url": f"/api/v1/pages/{page_id}/image/rendered?v={v}"}
 
 
 @app.get("/api/v1/pages/{page_id}/image/{kind}", tags=["Pipeline"])
@@ -506,24 +765,19 @@ async def get_page_image(page_id: str, kind: str):
 
 @app.post("/api/v1/status/discord", tags=["System"])
 async def notify_discord(req: StatusNotifyRequest, user: str = Depends(require_auth)):
-    _send_discord_status(f"[TL-NINONAKANO] ({user}) {req.message}")
+    _send_discord_status(f"[{APP_NAME}] ({user}) {req.message}")
     return {"status": "sent"}
-
-
-class NhImportRequest(BaseModel):
-    gallery: str = Field(..., description="nhentai gallery ID or URL (e.g. 557816)")
-    api_key: Optional[str] = Field(default=None, description="Optional override nhentai v2 API key")
 
 
 @app.post("/api/v1/nh/gallery", tags=["NH Import"])
 async def import_nh_gallery(req: NhImportRequest, user: str = Depends(require_auth)):
-    """Fetch gallery pages metadata from nhentai v2 API so they can be loaded into the workspace."""
+    """Fetch gallery pages metadata from nhentai v2 API."""
     m = re.search(r"(\d+)", req.gallery)
     if not m:
-        raise HTTPException(status_code=400, detail="Gallery ID tidak valid")
+        raise HTTPException(status_code=400, detail="Invalid Gallery ID")
     gid = int(m.group(1))
     key = (req.api_key or NH_API_KEY).strip()
-    headers = {"Accept": "application/json", "User-Agent": "TL-NINONAKANO/2.0"}
+    headers = {"Accept": "application/json", "User-Agent": f"{APP_NAME}/{APP_VERSION}"}
     if key:
         headers["Authorization"] = f"Key {key}"
 
@@ -555,14 +809,13 @@ async def import_nh_gallery(req: NhImportRequest, user: str = Depends(require_au
 
 @app.get("/api/v1/nh/image", tags=["NH Import"])
 async def proxy_nh_image(url: str, user: str = Depends(require_auth)):
-    """Proxy an image from nhentai CDN to avoid browser CORS restrictions."""
+    """Proxy an image from nhentai CDN."""
     if not url.startswith("https://"):
         raise HTTPException(status_code=400, detail="Invalid URL")
-    headers = {"User-Agent": "TL-NINONAKANO/2.0"}
+    headers = {"User-Agent": f"{APP_NAME}/{APP_VERSION}"}
     if NH_API_KEY:
         headers["Authorization"] = f"Key {NH_API_KEY}"
     resp = requests.get(url, headers=headers, timeout=30)
     resp.raise_for_status()
-    from fastapi.responses import Response
     ctype = resp.headers.get("Content-Type", "image/jpeg")
     return Response(content=resp.content, media_type=ctype)
