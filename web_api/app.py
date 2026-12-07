@@ -59,6 +59,7 @@ from manga_translator.config import (  # noqa: E402
 from manga_translator.translators import TranslatorChain, dispatch as mit_dispatch  # noqa: E402
 from manga_translator.utils import TextBlock  # noqa: E402
 from cv_detector import detect_rtdetr_v2, is_rtdetr_available, sort_reading_order  # noqa: E402
+from google_tl import translate_google_batch, translate_google_sync  # noqa: E402
 from llm_fix import apply_translator_overrides  # noqa: E402
 from postprocess import postprocess_manga_text  # noqa: E402
 
@@ -274,7 +275,7 @@ def _build_config(
     det_enum = _parse_enum(Detector, detector_name, Detector.default)
     ocr_enum = _parse_enum(Ocr, ocr_name, Ocr.ocr48px)
     inp_enum = _parse_enum(Inpainter, inpainter_name, Inpainter.lama_large)
-    tl_enum = _parse_enum(Translator, translator_name, Translator.google)
+    tl_enum = _parse_enum(Translator, translator_name, Translator.none)
 
     return Config(
         translator=TranslatorConfig(translator=tl_enum, target_lang=target_lang),
@@ -347,7 +348,8 @@ def _analyze_sync(
     if font_name and (FONTS_DIR / font_name).exists():
         engine.font_path = str(FONTS_DIR / font_name)
 
-    cfg = _build_config(translator_name, target_lang, detector_name, ocr_name, inpainter_name, fast_mode)
+    use_builtin_google = translator_name.lower() == "google"
+    cfg = _build_config("none" if use_builtin_google else translator_name, target_lang, detector_name, ocr_name, inpainter_name, fast_mode)
 
     with _engine_thread_lock:
         loop = asyncio.new_event_loop()
@@ -355,6 +357,11 @@ def _analyze_sync(
             ctx = loop.run_until_complete(engine.translate(img, cfg))
             if ctx.text_regions:
                 _preserve_dark_bubbles(ctx)
+                if use_builtin_google:
+                    src_texts = [reg.text or "" for reg in ctx.text_regions]
+                    tl_texts = translate_google_sync(src_texts, target_lang=target_lang)
+                    for reg, tl_t in zip(ctx.text_regions, tl_texts):
+                        reg.translation = tl_t
                 for reg in ctx.text_regions:
                     if target_lang.upper() in {"IND", "ENG"}:
                         reg._direction = "h"
@@ -478,6 +485,9 @@ async def root():
 async def health():
     fonts = sorted([f.name for f in FONTS_DIR.iterdir() if f.is_file()]) if FONTS_DIR.exists() else []
     detectors = (["rtdetr_v2"] if is_rtdetr_available() else []) + [d.value for d in Detector]
+    translators = [t.value for t in Translator]
+    if "google" not in translators:
+        translators.insert(0, "google")
     return {
         "status": "ok",
         "service": APP_NAME,
@@ -487,7 +497,7 @@ async def health():
         "detectors": detectors,
         "ocrs": [o.value for o in Ocr],
         "inpainters": [i.value for i in Inpainter],
-        "translators": [t.value for t in Translator],
+        "translators": translators,
         "fonts": fonts,
     }
 
@@ -573,9 +583,12 @@ async def ocr_only(
 @app.post("/api/v1/translate/text", tags=["Translation"])
 async def translate_text_batch(req: TextTranslateRequest, user: str = Depends(require_auth)):
     """Standalone text translation endpoint using Google Translate (default) or fixed LLM translators."""
-    apply_translator_overrides(req.translator, api_key=req.api_key, llm_model=req.llm_model, api_base=req.api_base)
-    chain = TranslatorChain(f"{req.translator}:{req.target_lang}")
-    translated = await mit_dispatch(chain, req.texts)
+    if req.translator.lower() == "google":
+        translated = await translate_google_batch(req.texts, target_lang=req.target_lang)
+    else:
+        apply_translator_overrides(req.translator, api_key=req.api_key, llm_model=req.llm_model, api_base=req.api_base)
+        chain = TranslatorChain(f"{req.translator}:{req.target_lang}")
+        translated = await mit_dispatch(chain, req.texts)
     return {
         "translator": req.translator,
         "target_lang": req.target_lang,
