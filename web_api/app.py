@@ -2,6 +2,7 @@
 """GreenMangaTL REST API Engine (GPL-v3) — CV Bubble/Text/Coordinate Detection, OCR, Google Translate & LLM Pipeline."""
 
 import asyncio
+import base64
 import gc
 import hashlib
 import hmac
@@ -25,7 +26,7 @@ import torch
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Security, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -468,17 +469,27 @@ class NhImportRequest(BaseModel):
 
 @app.get("/", tags=["System"])
 async def root():
-    """API-only root index with OpenAPI links and quick status."""
+    """API-only root index with OpenAPI and Test UI links."""
     return {
         "service": APP_NAME,
         "version": APP_VERSION,
         "license": "GPL-3.0",
         "auth_enabled": AUTH_ENABLED,
+        "playground": "/ui",
         "docs": "/docs",
         "redoc": "/redoc",
         "openapi": "/openapi.json",
         "health": "/api/v1/health",
     }
+
+
+@app.get("/ui", response_class=HTMLResponse, tags=["System"])
+async def test_playground():
+    """Built-in Test UI/UX Playground for testing GreenMangaTL API endpoints."""
+    html_path = BASE_DIR / "playground.html"
+    if not html_path.exists():
+        raise HTTPException(status_code=404, detail="Playground UI not found")
+    return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
 
 
 @app.get("/api/v1/health", tags=["System"])
@@ -611,9 +622,10 @@ async def analyze_page(
     api_base: str = Form(""),
     auto_typeset: bool = Form(True),
     fast_mode: bool = Form(True),
+    include_base64: bool = Form(False),
     user: str = Depends(require_auth),
 ):
-    """Run full pipeline: Bubble/Text Detection + OCR + Google/LLM Translation + Inpainting + Typesetting."""
+    """Run full pipeline: returns 2 output images (rendered translated + clean no-text inpainted) and JSON boxes."""
     page_id = uuid.uuid4().hex[:12]
     pdir = PAGES_DIR / page_id
     pdir.mkdir(parents=True, exist_ok=True)
@@ -705,7 +717,7 @@ async def analyze_page(
 
     _send_discord_status(f"[{APP_NAME}] `{file.filename}` selesai ({len(boxes)} bubble, translator={translator})")
 
-    return {
+    payload: Dict[str, Any] = {
         "page_id": page_id,
         "width": img.width,
         "height": img.height,
@@ -714,6 +726,56 @@ async def analyze_page(
         "rendered_url": f"/api/v1/pages/{page_id}/image/rendered",
         "boxes": boxes,
     }
+    if include_base64:
+        payload["inpainted_base64"] = base64.b64encode(inpainted_path.read_bytes()).decode("ascii")
+        payload["rendered_base64"] = base64.b64encode(rendered_path.read_bytes()).decode("ascii")
+    return payload
+
+
+@app.post("/api/v1/pages/clean", tags=["Pipeline"])
+async def clean_page_no_text(
+    file: UploadFile = File(...),
+    detector: str = Form(DEFAULT_DETECTOR),
+    ocr: str = Form(DEFAULT_OCR),
+    inpainter: str = Form(DEFAULT_INPAINTER),
+    fast_mode: bool = Form(True),
+    output: str = Form("png"),
+    include_base64: bool = Form(False),
+    user: str = Depends(require_auth),
+):
+    """Remove all text/bubbles from a manga page (returns clean no-text PNG or JSON + boxes)."""
+    res = await analyze_page(
+        file=file,
+        translator="none",
+        target_lang="ENG",
+        detector=detector,
+        ocr=ocr,
+        inpainter=inpainter,
+        font_name="anime_ace_3.ttf",
+        glossary_json="{}",
+        api_key="",
+        llm_model="",
+        api_base="",
+        auto_typeset=False,
+        fast_mode=fast_mode,
+        include_base64=include_base64,
+        user=user,
+    )
+    inpainted_path = PAGES_DIR / res["page_id"] / "inpainted.png"
+    if output.lower() == "json":
+        return res
+    return Response(content=inpainted_path.read_bytes(), media_type="image/png")
+
+
+@app.delete("/api/v1/pages/{page_id}", tags=["Pipeline"])
+async def delete_page(page_id: str, user: str = Depends(require_auth)):
+    """Delete stored page images from memory and disk."""
+    import shutil
+    _pages_store.pop(page_id, None)
+    pdir = PAGES_DIR / page_id
+    if pdir.exists():
+        shutil.rmtree(pdir, ignore_errors=True)
+    return {"deleted": page_id}
 
 
 @app.post("/api/v1/pages/translate", tags=["Pipeline"])

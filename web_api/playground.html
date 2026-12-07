@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GreenMangaTL — API Test Playground</title>
+  <style>
+    :root {
+      --bg: #0b110e;
+      --card: #121c17;
+      --border: #21362a;
+      --green: #22c55e;
+      --green-dim: #16a34a;
+      --text: #e6f4ea;
+      --muted: #94a89b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 24px; background: var(--card); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; }
+    .badge {
+      background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid var(--green-dim);
+      padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600;
+    }
+    .nav-links { display: flex; gap: 12px; align-items: center; font-size: 0.88rem; }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover { color: var(--green); }
+    main { max-width: 1280px; margin: 20px auto; padding: 0 16px; display: grid; gap: 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .auth-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: end;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 150px; flex: 1; }
+    label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    input, select, textarea {
+      background: #080d0a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 0.9rem; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--green); }
+    button {
+      background: var(--green); color: #052e16; border: none; border-radius: 8px;
+      padding: 9px 16px; font-weight: 700; cursor: pointer; font-size: 0.9rem;
+    }
+    button:hover { background: #4ade80; }
+    button.secondary {
+      background: transparent; color: var(--text); border: 1px solid var(--border);
+    }
+    button.secondary:hover { border-color: var(--green); color: var(--green); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tab-btn {
+      background: #080d0a; color: var(--muted); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(34,197,94,0.15); color: var(--green); border-color: var(--green);
+    }
+    .grid-2 { display: grid; grid-template-columns: 360px 1fr; gap: 16px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+    .controls { display: grid; gap: 10px; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .outputs { display: grid; gap: 16px; }
+    .img-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .img-box {
+      background: #080d0a; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .img-box-head {
+      display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; color: var(--muted);
+    }
+    .img-box img, .img-box canvas {
+      width: 100%; max-height: 520px; object-fit: contain; border-radius: 6px; background: #040705;
+    }
+    pre {
+      margin: 0; background: #080d0a; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; font-size: 0.8rem; max-height: 360px; overflow: auto; color: #bbf7d0;
+    }
+    .status { font-size: 0.85rem; color: var(--muted); }
+    .status.ok { color: var(--green); }
+    .status.err { color: var(--danger); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>GreenMangaTL</span>
+      <span class="badge">API Test Playground</span>
+      <span class="badge">GPL-v3</span>
+    </div>
+    <div class="nav-links">
+      <a href="/docs" target="_blank">Swagger /docs</a>
+      <a href="/redoc" target="_blank">ReDoc</a>
+      <a href="/openapi.json" target="_blank">OpenAPI JSON</a>
+      <a href="https://discord.gg/2Kt2FFbpMg" target="_blank">Discord</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="auth-bar">
+        <div class="field">
+          <label>Username</label>
+          <input id="authUser" value="admin" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input id="authPass" type="password" value="greenmangatl" />
+        </div>
+        <button id="loginBtn" onclick="doLogin()">Login (Bearer)</button>
+        <div class="field">
+          <label>Or X-API-Key</label>
+          <input id="apiKeyInput" placeholder="gmtl_..." />
+        </div>
+        <span id="authStatus" class="status">Not authenticated</span>
+      </div>
+    </section>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('analyze', this)">Full Translate (2 Images + JSON)</button>
+      <button class="tab-btn" onclick="switchTab('clean', this)">Clean / Remove Text Only</button>
+      <button class="tab-btn" onclick="switchTab('detect', this)">CV Detect Only</button>
+      <button class="tab-btn" onclick="switchTab('ocr', this)">OCR Only</button>
+      <button class="tab-btn" onclick="switchTab('text', this)">Text Batch Translate</button>
+    </div>
+
+    <section class="grid-2">
+      <div class="card controls">
+        <div id="fileField" class="field">
+          <label>Manga Image (PNG / JPG / WebP)</label>
+          <input id="imageFile" type="file" accept="image/*" />
+        </div>
+
+        <div id="textField" class="field hidden">
+          <label>Lines to Translate (one per line)</label>
+          <textarea id="batchTexts" rows="6">こんにちは世界&#10;お前はもう死んでいる</textarea>
+        </div>
+
+        <div id="cvOptions" class="row-2">
+          <div class="field">
+            <label>Detector</label>
+            <select id="detector">
+              <option value="default">default (DBNet)</option>
+              <option value="rtdetr_v2">rtdetr_v2 (Comic Bubble+Text)</option>
+              <option value="ctd">ctd (Comic Text Detector)</option>
+              <option value="dbconvnext">dbconvnext</option>
+              <option value="craft">craft</option>
+              <option value="paddle">paddle</option>
+            </select>
+          </div>
+          <div class="field" id="ocrWrap">
+            <label>OCR Model</label>
+            <select id="ocr">
+              <option value="48px">48px</option>
+              <option value="48px_ctc">48px_ctc</option>
+              <option value="mocr">mocr</option>
+              <option value="32px">32px</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="tlOptions" class="controls">
+          <div class="row-2">
+            <div class="field">
+              <label>Translator</label>
+              <select id="translator">
+                <option value="google">google (Default)</option>
+                <option value="gemini">gemini</option>
+                <option value="chatgpt">chatgpt</option>
+                <option value="deepseek">deepseek</option>
+                <option value="groq">groq</option>
+                <option value="custom_openai">custom_openai</option>
+                <option value="none">none</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Target Language</label>
+              <select id="targetLang">
+                <option value="IND">IND (Indonesian)</option>
+                <option value="ENG">ENG (English)</option>
+                <option value="JPN">JPN (Japanese)</option>
+                <option value="KOR">KOR (Korean)</option>
+                <option value="CHS">CHS (Chinese)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2" id="renderOptions">
+            <div class="field">
+              <label>Inpainter</label>
+              <select id="inpainter">
+                <option value="lama_large">lama_large</option>
+                <option value="lama_mpe">lama_mpe (Faster)</option>
+                <option value="default">default</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Font</label>
+              <select id="fontName">
+                <option value="anime_ace_3.ttf">anime_ace_3.ttf</option>
+                <option value="anime_ace.ttf">anime_ace.ttf</option>
+                <option value="comic shanns 2.ttf">comic shanns 2.ttf</option>
+                <option value="Arial-Unicode-Regular.ttf">Arial-Unicode-Regular.ttf</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label>LLM Model (Optional)</label>
+              <input id="llmModel" placeholder="e.g. gemini-2.0-flash" />
+            </div>
+            <div class="field">
+              <label>LLM API Key (Optional)</label>
+              <input id="llmKey" type="password" placeholder="Optional override" />
+            </div>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label>Fast Mode</label>
+            <select id="fastMode">
+              <option value="true">true (Faster)</option>
+              <option value="false">false (High Res)</option>
+            </select>
+          </div>
+          <div class="field" id="orderWrap">
+            <label>Reading Order</label>
+            <select id="readingOrder">
+              <option value="manga">manga (R-to-L)</option>
+              <option value="webtoon">webtoon (Top-Down)</option>
+            </select>
+          </div>
+        </div>
+
+        <button id="runBtn" onclick="runTask()">Run API Request</button>
+        <span id="runStatus" class="status">Ready.</span>
+      </div>
+
+      <div class="outputs">
+        <div id="imagesPanel" class="img-grid">
+          <div class="img-box" id="boxTranslated">
+            <div class="img-box-head">
+              <strong>1. Translated Image (Rendered)</strong>
+              <a id="dlRendered" href="#" download="translated.png" class="hidden" style="color:var(--green)">Download PNG</a>
+            </div>
+            <img id="imgRendered" alt="Translated output will appear here" />
+            <canvas id="detectCanvas" class="hidden"></canvas>
+          </div>
+          <div class="img-box" id="boxClean">
+            <div class="img-box-head">
+              <strong>2. Clean Image (No Text / Inpainted)</strong>
+              <a id="dlClean" href="#" download="clean_no_text.png" class="hidden" style="color:var(--green)">Download PNG</a>
+            </div>
+            <img id="imgClean" alt="Clean image without text will appear here" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="img-box-head" style="margin-bottom:8px;">
+            <strong>JSON Output</strong>
+            <button class="secondary" style="padding:4px 10px;font-size:0.75rem;" onclick="copyJson()">Copy JSON</button>
+          </div>
+          <pre id="jsonOut">{}</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentTab = "analyze";
+    let bearerToken = "";
+
+    function getHeaders() {
+      const h = {};
+      const key = document.getElementById("apiKeyInput").value.trim();
+      if (key) h["X-API-Key"] = key;
+      else if (bearerToken) h["Authorization"] = "Bearer " + bearerToken;
+      return h;
+    }
+
+    async function doLogin() {
+      const status = document.getElementById("authStatus");
+      status.textContent = "Logging in...";
+      status.className = "status";
+      try {
+        const res = await fetch("/api/v1/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("authUser").value.trim(),
+            password: document.getElementById("authPass").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Login failed");
+        bearerToken = data.token;
+        status.textContent = "Authenticated as " + data.username;
+        status.className = "status ok";
+      } catch (e) {
+        status.textContent = e.message;
+        status.className = "status err";
+      }
+    }
+
+    function switchTab(tab, btn) {
+      currentTab = tab;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+
+      const isText = tab === "text";
+      const isAnalyze = tab === "analyze";
+      const isClean = tab === "clean";
+      const isDetect = tab === "detect";
+      const isOcr = tab === "ocr";
+
+      document.getElementById("fileField").classList.toggle("hidden", isText);
+      document.getElementById("textField").classList.toggle("hidden", !isText);
+      document.getElementById("cvOptions").classList.toggle("hidden", isText);
+      document.getElementById("ocrWrap").classList.toggle("hidden", isDetect);
+      document.getElementById("tlOptions").classList.toggle("hidden", isDetect || isOcr || isClean);
+      document.getElementById("renderOptions").classList.toggle("hidden", !isAnalyze);
+      document.getElementById("imagesPanel").classList.toggle("hidden", isText);
+      document.getElementById("boxClean").classList.toggle("hidden", isDetect || isOcr);
+      document.getElementById("imgRendered").classList.toggle("hidden", isDetect || isOcr || isClean);
+      document.getElementById("detectCanvas").classList.toggle("hidden", !(isDetect || isOcr));
+      if (isClean) {
+        document.getElementById("boxTranslated").classList.add("hidden");
+      } else {
+        document.getElementById("boxTranslated").classList.remove("hidden");
+      }
+    }
+
+    function drawBoxesOnCanvas(file, boxes) {
+      const canvas = document.getElementById("detectCanvas");
+      const ctx = canvas.getContext("2d");
+      const img = new Image();
+      img.onload = () => {
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+        ctx.lineWidth = Math.max(2, Math.round(img.width / 350));
+        ctx.font = "bold " + Math.max(14, Math.round(img.width / 55)) + "px sans-serif";
+        for (const b of boxes || []) {
+          ctx.strokeStyle = "#22c55e";
+          ctx.strokeRect(b.x, b.y, b.w, b.h);
+          const tag = b.id + (b.label ? " " + b.label : "");
+          ctx.fillStyle = "rgba(22,163,74,0.85)";
+          ctx.fillRect(b.x, Math.max(0, b.y - 22), ctx.measureText(tag).width + 10, 22);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(tag, b.x + 5, Math.max(16, b.y - 6));
+        }
+      };
+      img.src = URL.createObjectURL(file);
+    }
+
+    async function runTask() {
+      const runBtn = document.getElementById("runBtn");
+      const status = document.getElementById("runStatus");
+      const jsonOut = document.getElementById("jsonOut");
+      runBtn.disabled = true;
+      status.textContent = "Processing...";
+      status.className = "status";
+
+      try {
+        let res, data;
+        if (currentTab === "text") {
+          const texts = document.getElementById("batchTexts").value.split("\n").filter(Boolean);
+          res = await fetch("/api/v1/translate/text", {
+            method: "POST",
+            headers: { ...getHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              texts,
+              translator: document.getElementById("translator").value,
+              target_lang: document.getElementById("targetLang").value,
+              llm_model: document.getElementById("llmModel").value.trim(),
+              api_key: document.getElementById("llmKey").value.trim(),
+            }),
+          });
+          data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Request failed");
+          jsonOut.textContent = JSON.stringify(data, null, 2);
+        } else {
+          const file = document.getElementById("imageFile").files[0];
+          if (!file) throw new Error("Please select a manga image first.");
+          const fd = new FormData();
+          fd.append("file", file);
+          fd.append("detector", document.getElementById("detector").value);
+          fd.append("fast_mode", document.getElementById("fastMode").value);
+
+          let endpoint = "/api/v1/pages/analyze";
+          if (currentTab === "detect") {
+            endpoint = "/api/v1/detect";
+            fd.append("reading_order", document.getElementById("readingOrder").value);
+          } else if (currentTab === "ocr") {
+            endpoint = "/api/v1/ocr";
+            fd.append("ocr", document.getElementById("ocr").value);
+          } else if (currentTab === "clean") {
+            endpoint = "/api/v1/pages/clean";
+            fd.append("ocr", document.getElementById("ocr").value);
+            fd.append("inpainter", document.getElementById("inpainter").value);
+            fd.append("output", "json");
+          } else {
+            fd.append("ocr", document.getElementById("ocr").value);
+            fd.append("inpainter", document.getElementById("inpainter").value);
+            fd.append("translator", document.getElementById("translator").value);
+            fd.append("target_lang", document.getElementById("targetLang").value);
+            fd.append("font_name", document.getElementById("fontName").value);
+            fd.append("llm_model", document.getElementById("llmModel").value.trim());
+            fd.append("api_key", document.getElementById("llmKey").value.trim());
+            fd.append("auto_typeset", "true");
+          }
+
+          res = await fetch(endpoint, { method: "POST", headers: getHeaders(), body: fd });
+          data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Request failed");
+          jsonOut.textContent = JSON.stringify(data, null, 2);
+
+          if (currentTab === "detect" || currentTab === "ocr") {
+            drawBoxesOnCanvas(file, data.boxes);
+          } else {
+            const bust = "?t=" + Date.now();
+            if (data.inpainted_url) {
+              document.getElementById("imgClean").src = data.inpainted_url + bust;
+              const dlC = document.getElementById("dlClean");
+              dlC.href = data.inpainted_url;
+              dlC.classList.remove("hidden");
+            }
+            if (data.rendered_url) {
+              document.getElementById("imgRendered").src = data.rendered_url + bust;
+              const dlR = document.getElementById("dlRendered");
+              dlR.href = data.rendered_url;
+              dlR.classList.remove("hidden");
+            }
+          }
+        }
+        status.textContent = "Done!";
+        status.className = "status ok";
+      } catch (e) {
+        status.textContent = e.message;
+        status.className = "status err";
+      } finally {
+        runBtn.disabled = false;
+      }
+    }
+
+    function copyJson() {
+      navigator.clipboard.writeText(document.getElementById("jsonOut").textContent || "{}");
+    }
+  </script>
+</body>
+</html>
