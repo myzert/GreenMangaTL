@@ -4,8 +4,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-OpenAPI%203.1-009688.svg)](/docs)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](#)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white)](https://discord.gg/2Kt2FFbpMg)
+[![Architecture diagram of myzert/greenmangatl](https://gitdiagram.com/myzert/greenmangatl/diagram.png)](https://gitdiagram.com/myzert/greenmangatl?utm_source=readme&utm_medium=picture)
 
-**GreenMangaTL** is a **Standalone Manga, Manhwa, and Manhua Computer Vision & Translation REST API** licensed under **GNU GPL-v3**. Designed to be fast, lightweight, password-protected, and deployable anywhere: **Ubuntu/Debian VPS** (`systemd`), **Pterodactyl Panel** (`egg-greenmangatl.json`), **Docker**, or **Local**.
+**GreenMangaTL** is a **Standalone Manga, Manhwa, and Manhua Computer Vision & Translation REST API** licensed under **GNU GPL-v3**. Designed to be fast, lightweight, password-protected, and deploy[...]
 
 > Join our Discord community for support, updates, and discussions: **https://discord.gg/2Kt2FFbpMg**
 
@@ -18,10 +19,10 @@
   - Designed as a headless backend for your own custom client/frontend app.
   - Real-time server telemetry endpoints (`GET /api/v1/status` & SSE `GET /api/v1/status/stream`) protected by authentication.
 - **Dual Image Output + JSON (`rendered` + `clean/inpainted` + `boxes`)**:
-  - `POST /api/v1/pages/analyze` returns **both** the **translated rendered image** (`rendered_url` / `rendered_base64`) and the **clean no-text inpainted image** (`inpainted_url` / `inpainted_base64`) alongside structured JSON bounding boxes, original text, and translated text.
+  - `POST /api/v1/pages/analyze` returns **both** the **translated rendered image** (`rendered_url` / `rendered_base64`) and the **clean no-text inpainted image** (`inpainted_url` / `inpainted_bas[...]
   - `POST /api/v1/pages/clean` removes all text/bubbles and returns the clean no-text image directly (or JSON + boxes).
 - **Modular Computer Vision Pipeline**:
-  - **Bubble, Text & Coordinate Detector (`POST /api/v1/detect`)**: Supports **RT-DETR-v2** (`ogkalu/comic-text-and-bubble-detector`), **CTD** (Comic Text Detector), **DBNet** (`default`), `dbconvnext`, `craft`, and `paddle`, outputting `x, y, w, h`, `confidence`, `polygon`, and `reading_order` (`manga` / `webtoon`).
+  - **Bubble, Text & Coordinate Detector (`POST /api/v1/detect`)**: Supports **RT-DETR-v2** (`ogkalu/comic-text-and-bubble-detector`), **CTD** (Comic Text Detector), **DBNet** (`default`), `dbconv[...]
   - **OCR Only (`POST /api/v1/ocr`)**: Multilingual text extraction (`48px`, `48px_ctc`, `mocr`, `32px`) with bounding boxes.
   - **Fast Re-Typesetting (`POST /api/v1/pages/{page_id}/typeset`)**: Re-render edited coordinates, fonts, or translations onto the clean image without re-running OCR.
   - **Batch Text Translation (`POST /api/v1/translate/text`)**: Standalone batch text translation endpoint.
