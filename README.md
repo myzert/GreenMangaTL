@@ -4,7 +4,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-OpenAPI%203.1-009688.svg)](/docs)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](#)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white)](https://discord.gg/2Kt2FFbpMg)
-[![Architecture diagram of myzert/greenmangatl](https://gitdiagram.com/myzert/greenmangatl/diagram.png)](https://gitdiagram.com/myzert/greenmangatl?utm_source=readme&utm_medium=picture)
+
 
 **GreenMangaTL** is a **Standalone Manga, Manhwa, and Manhua Computer Vision & Translation REST API** licensed under **GNU GPL-v3**. Designed to be fast, lightweight, password-protected, and deploy[...]
 
